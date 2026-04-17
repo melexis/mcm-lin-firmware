@@ -13,3 +13,9 @@
 [submodule "firmware/components/ppm_bootloader"]
 	path = firmware/components/ppm_bootloader
 	url = ../../melexis/mcm-lib-ppm-bootloader
+[submodule "firmware/components/fast_comm"]
+	path = firmware/components/fast_comm
+	url = git@github.com:melexis/mcm-lib-fast-comm.git
+[submodule "firmware/components/mlx_loader"]
+	path = firmware/components/mlx_loader
+	url = ../../melexis/mcm-lib-mlx-loader

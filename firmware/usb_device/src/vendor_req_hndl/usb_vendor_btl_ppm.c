@@ -34,8 +34,8 @@
 #include "sdkconfig.h"
 #include "bus_manager.h"
 #include "mlx_err.h"
-#include "ppm_err.h"
 #include "ppm_bootloader.h"
+#include "ppm_bootloader_err.h"
 #include "usb_vendor_bulk.h"
 #include "usb_vendor_hex_transfer.h"
 
