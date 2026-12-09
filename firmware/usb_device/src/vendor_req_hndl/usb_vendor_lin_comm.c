@@ -127,20 +127,40 @@ bool vendor_handle_class_control_request_lin_comm(uint8_t rhport,
     (void)buffer;
 
     if (request->bmRequestType_bit.direction == TUSB_DIR_OUT) {
-        if ((stage == CONTROL_STAGE_SETUP) && (request->wLength == 0)) {
-            if (request->wValue == 1) {
-                ESP_LOGI(TAG, "enable lin mode");
-                if (busmngr_ClaimInterface(USER_USB_VENDOR, MODE_APPLICATION) == ESP_OK) {
-                    powerctrl_slaveEnable();
-                    (void)usb_vendor_bulk_start_command(bulk_lin_command_handler);
+        if (stage == CONTROL_STAGE_SETUP) {
+            if (request->wLength == 0u) {
+                if (request->wValue == 1u) {
+                    ESP_LOGI(TAG, "enable lin mode");
+                    if (busmngr_ClaimInterface(USER_USB_VENDOR, MODE_APPLICATION) == ESP_OK) {
+                        powerctrl_slaveEnable();
+                        (void)usb_vendor_bulk_start_command(bulk_lin_command_handler);
+                    }
+                    return tud_control_xfer(rhport, request, NULL, 0);
+                } else if (request->wValue == 0u) {
+                    ESP_LOGI(TAG, "disable lin mode");
+                    (void)usb_vendor_bulk_stop();
+                    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+                    powerctrl_slaveDisable();
+                    return tud_control_status(rhport, request);
+                } else if ((request->wValue >= 2u) && (request->wValue <= 4u)) {
+                    /* wValue: 2=noise off, 3=noise >0.5 Tbit, 4=noise <0.5 Tbit (default 1/6 Tbit, after data[0]) */
+                    linmaster_set_noise_config((lin_noise_mode_t)(request->wValue - 2u), 0u, 1u);
+                    return tud_control_status(rhport, request);
                 }
-                return tud_control_xfer(rhport, request, NULL, 0);
-            } else {
-                ESP_LOGI(TAG, "disable lin mode");
-                (void)usb_vendor_bulk_stop();
-                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
-                powerctrl_slaveDisable();
-                return tud_control_status(rhport, request);
+            } else if (((request->wLength == sizeof(uint16_t)) || (request->wLength == 3u)) &&
+                       (request->wValue >= 2u) &&
+                       (request->wValue <= 4u)) {
+                /* receive uint16_t pulse_us (+ optional uint8_t byte_idx) in control data stage */
+                return tud_control_xfer(rhport, request, buffer, request->wLength);
+            }
+        } else if (stage == CONTROL_STAGE_DATA) {
+            if (((request->wLength == sizeof(uint16_t)) || (request->wLength == 3u)) &&
+                (request->wValue >= 2u) &&
+                (request->wValue <= 4u)) {
+                uint16_t pulse_us = (uint16_t)buffer[0] | ((uint16_t)buffer[1] << 8u);
+                uint8_t byte_idx = (request->wLength >= 3u) ? buffer[2] : 1u;
+                linmaster_set_noise_config((lin_noise_mode_t)(request->wValue - 2u), pulse_us, byte_idx);
+                return true;
             }
         }
     }
