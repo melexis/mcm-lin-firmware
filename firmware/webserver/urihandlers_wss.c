@@ -412,7 +412,20 @@ static esp_err_t wss_message_handler(const cJSON * const input, cJSON * output) 
 
 static esp_err_t wss_handler(httpd_req_t *req) {
     if (req->method == HTTP_GET) {
-        ESP_LOGI(TAG, "handshake done, the new connection was opened");
+        int sockfd = httpd_req_to_sockfd(req);
+        ESP_LOGI(TAG, "handshake done, new ws client connected %d", sockfd);
+        wss_client_info_t *client_info = wss_get_client_connection_info(sockfd);
+        if (client_info == NULL) {
+            client_info = wss_get_client_connection_info(0);
+        }
+        if (client_info != NULL) {
+            client_info->sockfd = sockfd;
+            if (client_info->message != NULL) {
+                free(client_info->message);
+            }
+            client_info->message = NULL;
+            client_info->message_len = 0;
+        }
         return ESP_OK;
     }
     httpd_ws_frame_t ws_pkt;
@@ -517,36 +530,6 @@ static esp_err_t wss_handler(httpd_req_t *req) {
     return ESP_OK;
 }
 
-/** Custom session opening callback.
- *
- * Called on a new session socket just after accept(), but before reading any data.
- *
- * This is an opportunity to set up e.g. SSL encryption using global_transport_ctx
- * and the send/recv/pending session overrides.
- *
- * If a context needs to be maintained between these functions, store it in the session
- * using httpd_sess_set_transport_ctx() and retrieve it later with httpd_sess_get_transport_ctx()
- *
- * Returning a value other than ESP_OK will immediately close the new socket.
- *
- * @param[in]  hd  handle to the http(s) server with which the websocket works.
- * @param[in]  sockfd  file descriptor of the socket
- * @returns  error code representing the success of the operation.
- */
-static esp_err_t wss_open_fd(httpd_handle_t hd, int sockfd) {
-    ESP_LOGI(TAG, "new client connected %d", sockfd);
-
-    /* keep track of connected clients */
-    wss_client_info_t *client_info = wss_get_client_connection_info(0);
-    if (client_info != NULL) {
-        client_info->sockfd = sockfd;
-        client_info->message = NULL;
-        client_info->message_len = 0;
-    }
-
-    return ESP_OK;
-}
-
 /** Custom session closing callback.
  *
  * Called when a session is deleted, before freeing user and transport contexts and
@@ -565,29 +548,38 @@ static esp_err_t wss_open_fd(httpd_handle_t hd, int sockfd) {
  * @param[in]  sockfd  file descriptor of the socket
  */
 static void wss_close_fd(httpd_handle_t hd, int sockfd) {
-    ESP_LOGI(TAG, "client disconnected %d", sockfd);
+    (void)hd;
 
     /* keep track of connected clients */
     wss_client_info_t *client_info = wss_get_client_connection_info(sockfd);
     if (client_info != NULL) {
+        ESP_LOGI(TAG, "ws client disconnected %d", sockfd);
         client_info->sockfd = 0;
         if (client_info->message != NULL) {
             free(client_info->message);
         }
         client_info->message = NULL;
         client_info->message_len = 0;
+
+        /* release lin interface if no other ws client is connected */
+        bool any_ws_client = false;
+        for (int client = 0; client < MAX_WWW_CLIENTS; client++) {
+            if (open_clients[client].sockfd != 0) {
+                any_ws_client = true;
+                break;
+            }
+        }
+        if (!any_ws_client) {
+            (void)busmngr_ReleaseInterface(USER_WIFI, MODE_APPLICATION);
+        }
     }
 
     close(sockfd);
-
-    /* release lin interface if it was taken */
-    (void)busmngr_ReleaseInterface(USER_WIFI, MODE_APPLICATION);
 }
 
 esp_err_t wss_init(httpd_config_t *httpd) {
     memset(open_clients, 0, sizeof(open_clients));
 
-    httpd->open_fn = wss_open_fd;
     httpd->close_fn = wss_close_fd;
 
     return ESP_OK;

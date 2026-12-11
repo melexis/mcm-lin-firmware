@@ -28,7 +28,7 @@
 #define SCRATCH_BUFSIZE (10240)
 
 /** Maximum number of webserver clients */
-#define MAX_WWW_CLIENTS 4
+#define MAX_WWW_CLIENTS 6
 
 typedef struct www_server_data {
     char scratch[SCRATCH_BUFSIZE];
