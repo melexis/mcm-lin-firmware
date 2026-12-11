@@ -247,6 +247,7 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
         cJSON *manpow_json = cJSON_GetObjectItem(params, "manpow");
         cJSON *bitrate_json = cJSON_GetObjectItem(params, "bitrate");
         cJSON *project_json = cJSON_GetObjectItem(params, "project");
+        cJSON *flashkeys_json = cJSON_GetObjectItem(params, "flashkeys");
 
         if ((memory_str != NULL) && (hexfile != NULL)) {
             bool manpow = false;
@@ -261,9 +262,18 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
             if (project_json != NULL) {
                 project = (uint16_t)cJSON_GetNumberValue(project_json);
             }
+            uint32_t flash_keys[4] = { [0 ... 3] = 0u };
+            if (flashkeys_json != NULL) {
+                for (int i = 0; i < cJSON_GetArraySize(flashkeys_json) && i < 4; i++) {
+                    cJSON * sub_flashkeys_json = cJSON_GetArrayItem(flashkeys_json, i);
+                    flash_keys[i] = (uint32_t)cJSON_GetNumberValue(sub_flashkeys_json);
+                }
+            }
             ppm_memory_t memory = PPM_MEM_INVALID;
             if (strcasecmp(memory_str, "flash") == 0) {
                 memory = PPM_MEM_FLASH;
+            } else if (strcasecmp(memory_str, "flash_cs") == 0) {
+                memory = PPM_MEM_FLASH_CS;
             } else if ((strcasecmp(memory_str, "nvram") == 0) || (strcasecmp(memory_str, "eeprom") == 0)) {
                 memory = PPM_MEM_NVRAM;
             }
@@ -278,6 +288,7 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
             ppm_err_t ppmstat = ppmbtl_doAction(manpow,
                                                 project != 0x0000,  /* todo pass id */
                                                 bitrate,
+                                                flash_keys,
                                                 memory,
                                                 action,
                                                 iHex);

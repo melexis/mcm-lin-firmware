@@ -34,8 +34,8 @@
 #include "sdkconfig.h"
 #include "bus_manager.h"
 #include "mlx_err.h"
-#include "ppm_err.h"
 #include "ppm_bootloader.h"
+#include "ppm_bootloader_err.h"
 #include "usb_vendor_bulk.h"
 #include "usb_vendor_hex_transfer.h"
 
@@ -56,6 +56,7 @@ typedef struct vendor_btl_request_s {
     uint8_t broadcast;        /**< 1: bootloading shall be done in broadcast mode */
     uint8_t memory;           /**< memory type to perform action on (0: NVRAM; 1: flash; 2: flash_cs) */
     uint8_t action;           /**< action type to perform (0: program; 1: verify) */
+    uint32_t flash_keys[4];   /**< flash protection keys for the chip */
 } vendor_btl_request_t;
 
 
@@ -66,8 +67,13 @@ static bool bulk_btl_command_handler(uint16_t command, const uint8_t * data, uin
     if (busmngr_ClaimInterface(USER_USB_VENDOR, MODE_BOOTLOADER) == ESP_OK) {
         switch ((vendor_request_bulk_msg_t)command) {
             case PPM_DO_BTL_ACTION:
-                if (datalen == sizeof(vendor_btl_request_t)) {
+                if ((datalen == sizeof(vendor_btl_request_t)) ||
+                    (datalen == (sizeof(vendor_btl_request_t) - sizeof(((vendor_btl_request_t *)0)->flash_keys)))) {
                     vendor_btl_request_t *req_data = (vendor_btl_request_t*)data;
+                    const uint32_t *flash_keys = NULL;
+                    if (datalen == sizeof(vendor_btl_request_t)) {
+                        flash_keys = req_data->flash_keys;
+                    }
 
                     ppm_memory_t memory = PPM_MEM_INVALID;
                     if (req_data->memory == 0) {
@@ -88,6 +94,7 @@ static bool bulk_btl_command_handler(uint16_t command, const uint8_t * data, uin
                     ppm_err_t ppmstat = ppmbtl_doAction(req_data->manpow != 0,
                                                         req_data->broadcast != 0,
                                                         req_data->bitrate,
+                                                        flash_keys,
                                                         memory,
                                                         action,
                                                         usb_vendor_hex_transfer_get_container());
