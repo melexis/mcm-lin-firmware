@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import HomePage from '@/views/HomePage.vue';
 import TermsOfUse from '@/views/TermsOfUse.vue';
 import LinCommander from '@/views/lin/LinCommander.vue';
+import LinLoader from '@/views/lin/LinLoader.vue';
 import One2One from '@/views/ppm/One2One.vue';
 import SystemDetails from '@/views/system/SystemDetails.vue';
 import SystemConfig from '@/views/system/SystemConfig.vue';
@@ -39,6 +40,11 @@ const routes = [
             path: 'commander',
             name: 'lin-commander',
             component: LinCommander,
+          },
+          {
+            path: 'loader',
+            name: 'lin-loader',
+            component: LinLoader,
           },
         ],
       },

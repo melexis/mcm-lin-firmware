@@ -45,6 +45,14 @@ import { RouterLink } from 'vue-router';
                   commander
                 </router-link>
               </li>
+              <li>
+                <router-link
+                  class="dropdown-item"
+                  :to="{ name: 'lin-loader' }"
+                >
+                  programmer
+                </router-link>
+              </li>
             </ul>
           </li>
           <li class="nav-item dropdown active">
