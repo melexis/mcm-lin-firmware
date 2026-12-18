@@ -56,7 +56,7 @@ typedef struct vendor_btl_lin_request_s {
     uint16_t flash_keys[4];   /**< flash protection keys for the chip */
     uint8_t unlock_key_len;   /**< length of unlock key in bytes (0: none, 8: use flash_keys) */
     uint8_t nad;              /**< slave node address */
-    uint8_t manpow;           /**< 1: manual power cycling */
+    uint8_t platform;         /**< target platform (0: auto, 1: mulan2, 2: mulan3, 3: camcu, 4: mlx812xy) */
     uint8_t fast_protocol;    /**< 1: bootloading shall be done using FAST protocol */
     uint8_t memory;           /**< memory type to perform action on (0: NVRAM; 1: flash) */
     uint8_t action;           /**< action type to perform (0: program; 1: verify; 2: verify_crc) */
@@ -65,7 +65,7 @@ typedef struct vendor_btl_lin_request_s {
 typedef struct vendor_btl_lin_info_request_s {
     uint16_t lin_baudrate;    /**< LIN baudrate to be used during bootloader operations */
     uint8_t nad;              /**< slave node address */
-    uint8_t manpow;           /**< 1: manual power cycling */
+    uint8_t reserved;         /**< reserved for alignment */
 } vendor_btl_lin_info_request_t;
 
 
@@ -101,16 +101,22 @@ static bool bulk_btl_lin_command_handler(uint16_t command, const uint8_t * data,
                         key_len = sizeof(req_data->flash_keys);
                     }
 
-                    ldrstat = mlxldr_doAction(req_data->manpow != 0u,
-                                              req_data->nad,
+                    mlxldr_platform_t platform = MLXLDR_PLTF_AUTO;
+                    if (req_data->platform <= (uint8_t)MLXLDR_PLTF_812XY) {
+                        platform = (mlxldr_platform_t)req_data->platform;
+                    }
+
+                    ldrstat = mlxldr_doAction(req_data->nad,
                                               req_data->lin_baudrate,
                                               req_data->fast_protocol != 0u,
                                               req_data->fast_baudrate,
                                               (const uint8_t *)req_data->flash_keys,
                                               key_len,
+                                              platform,
                                               memory,
                                               action,
-                                              usb_vendor_hex_transfer_get_container());
+                                              usb_vendor_hex_transfer_get_container(),
+                                              usb_vendor_hex_transfer_get_loader_container());
                     if (ldrstat >= 0) {
                         usb_vendor_bulk_write_response(command, NULL, 0u);
                         handled = true;
@@ -124,22 +130,18 @@ static bool bulk_btl_lin_command_handler(uint16_t command, const uint8_t * data,
                 break;
 
             case LIN_READ_PROJECT_INFO:
-                if ((datalen == sizeof(vendor_btl_lin_info_request_t)) || (datalen == 1u)) {
-                    bool manpow = false;
+                if ((datalen == sizeof(vendor_btl_lin_info_request_t)) || (datalen == 3u) || (datalen == 0u)) {
                     uint8_t nad = 0x7Fu;
                     uint16_t lin_baudrate = 19200u;
 
-                    if (datalen == sizeof(vendor_btl_lin_info_request_t)) {
+                    if (datalen >= 3u) {
                         const vendor_btl_lin_info_request_t *info_req = (const vendor_btl_lin_info_request_t*)data;
-                        manpow = (info_req->manpow != 0u);
                         nad = info_req->nad;
                         lin_baudrate = info_req->lin_baudrate;
-                    } else {
-                        manpow = (data[0] != 0u);
                     }
 
                     uint16_t project_info[4] = { 0 };
-                    ldrstat = mlxldr_readChipInfo(manpow, nad, lin_baudrate, project_info, 4u);
+                    ldrstat = mlxldr_readChipInfo(nad, lin_baudrate, project_info, 4u);
                     if (ldrstat >= 0) {
                         usb_vendor_bulk_write_response(command,
                                                        (const uint8_t *)project_info,

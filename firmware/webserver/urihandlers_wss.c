@@ -313,8 +313,9 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
 
     if (busmngr_ClaimInterface(USER_WIFI, MODE_BOOTLOADER_LIN) == ESP_OK) {
         cJSON *hexfile_json = cJSON_GetObjectItem(params, "hexfile");
+        cJSON *loader_json = cJSON_GetObjectItem(params, "loader");
         cJSON *memory_json = cJSON_GetObjectItem(params, "memory");
-        cJSON *manpow_json = cJSON_GetObjectItem(params, "manpow");
+        cJSON *platform_json = cJSON_GetObjectItem(params, "platform");
         cJSON *nad_json = cJSON_GetObjectItem(params, "nad");
         cJSON *linbaud_json = cJSON_GetObjectItem(params, "linbaud");
         cJSON *fastbaud_json = cJSON_GetObjectItem(params, "fastbaud");
@@ -322,10 +323,11 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
         cJSON *flashkeys_json = cJSON_GetObjectItem(params, "flashkeys");
 
         const char *hexfile = cJSON_GetStringValue(hexfile_json);
+        const char *loaderfile = cJSON_GetStringValue(loader_json);
         const char *memory_str = cJSON_GetStringValue(memory_json);
+        const char *platform_str = cJSON_GetStringValue(platform_json);
 
         if ((memory_str != NULL) && (hexfile != NULL)) {
-            bool manpow = (manpow_json != NULL) && cJSON_IsTrue(manpow_json);
             uint8_t nad = 0x7Fu;
             if ((nad_json != NULL) && cJSON_IsNumber(nad_json)) {
                 nad = (uint8_t)cJSON_GetNumberValue(nad_json);
@@ -341,6 +343,19 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
             bool fast_protocol = true;
             if (nofast_json != NULL) {
                 fast_protocol = !cJSON_IsTrue(nofast_json);
+            }
+
+            mlxldr_platform_t platform = MLXLDR_PLTF_AUTO;
+            if (platform_str != NULL) {
+                if (strcasecmp(platform_str, "mulan2") == 0) {
+                    platform = MLXLDR_PLTF_MULAN2;
+                } else if (strcasecmp(platform_str, "mulan3") == 0) {
+                    platform = MLXLDR_PLTF_MULAN3;
+                } else if (strcasecmp(platform_str, "camcu") == 0) {
+                    platform = MLXLDR_PLTF_CAMCU;
+                } else if (strcasecmp(platform_str, "mlx812xy") == 0) {
+                    platform = MLXLDR_PLTF_812XY;
+                }
             }
 
             uint16_t flash_keys[4] = { 0 };
@@ -376,16 +391,24 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
             }
 
             ihexContainer_t * iHex = intelhex_read((char *)hexfile, strlen(hexfile));
-            int ldrstat = mlxldr_doAction(manpow,
-                                          nad,
+            ihexContainer_t * ldrHex = NULL;
+            if ((loaderfile != NULL) && (strlen(loaderfile) > 0u)) {
+                ldrHex = intelhex_read((char *)loaderfile, strlen(loaderfile));
+            }
+            int ldrstat = mlxldr_doAction(nad,
                                           lin_baudrate,
                                           fast_protocol,
                                           fast_baudrate,
                                           (const uint8_t *)flash_keys,
                                           key_len,
+                                          platform,
                                           memory,
                                           action,
-                                          iHex);
+                                          iHex,
+                                          ldrHex);
+            if (ldrHex != NULL) {
+                intelhex_free(ldrHex);
+            }
             intelhex_free(iHex);
 
             if (ldrstat >= 0) {

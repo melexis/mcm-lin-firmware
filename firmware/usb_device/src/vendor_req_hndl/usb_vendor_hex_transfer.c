@@ -40,9 +40,10 @@
 static const char *TAG = "usb-vendor-hex";
 
 static bool btl_transfer_mode = false;
+static uint8_t btl_transfer_slot = 0u;
 
 static uint32_t btl_ihex_ext_address = 0u;
-static ihexContainer_t * btl_ihex_first_container = NULL;
+static ihexContainer_t * btl_ihex_first_container[2] = { NULL, NULL };
 static ihexContainer_t * btl_ihex_prev_container = NULL;
 
 /** Intelhex transfer bulk USB communication handler
@@ -94,7 +95,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
                     if (btl_ihex_prev_container != NULL) {
                         btl_ihex_prev_container->next = container;
                     } else {
-                        btl_ihex_first_container = container;
+                        btl_ihex_first_container[btl_transfer_slot] = container;
                     }
                     btl_ihex_prev_container = container;
                 } else {
@@ -127,14 +128,19 @@ bool vendor_handle_class_control_request_hex_transfer(uint8_t rhport,
 
     if (request->bmRequestType_bit.direction == TUSB_DIR_OUT) {
         if ((stage == CONTROL_STAGE_SETUP) && (request->wLength == 0)) {
-            if (request->wValue == 1) {
-                ESP_LOGI(TAG, "do hex transfer");
+            if ((request->wValue == 1) || (request->wValue == 2)) {
+                btl_transfer_slot = (request->wValue == 2) ? 1u : 0u;
+                ESP_LOGI(TAG, "do hex transfer (slot %u)", btl_transfer_slot);
                 /* clear current intelhex object if it exists */
                 btl_ihex_ext_address = 0u;
-                if (btl_ihex_first_container != NULL) {
-                    intelhex_free(btl_ihex_first_container);
+                if (btl_ihex_first_container[btl_transfer_slot] != NULL) {
+                    intelhex_free(btl_ihex_first_container[btl_transfer_slot]);
+                    btl_ihex_first_container[btl_transfer_slot] = NULL;
                 }
-                btl_ihex_first_container = NULL;
+                if ((btl_transfer_slot == 0u) && (btl_ihex_first_container[1] != NULL)) {
+                    intelhex_free(btl_ihex_first_container[1]);
+                    btl_ihex_first_container[1] = NULL;
+                }
                 btl_ihex_prev_container = NULL;
                 btl_transfer_mode = true;
                 (void)usb_vendor_bulk_start_raw(usb_vendor_hex_transfer_handler);
@@ -151,6 +157,10 @@ bool vendor_handle_class_control_request_hex_transfer(uint8_t rhport,
 }
 
 ihexContainer_t * usb_vendor_hex_transfer_get_container(void) {
-    return btl_ihex_first_container;
+    return btl_ihex_first_container[0];
+}
+
+ihexContainer_t * usb_vendor_hex_transfer_get_loader_container(void) {
+    return btl_ihex_first_container[1];
 }
 

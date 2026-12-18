@@ -57,6 +57,12 @@ bool vendor_handle_class_control_request_hex_transfer(uint8_t rhport,
  */
 ihexContainer_t * usb_vendor_hex_transfer_get_container(void);
 
+/** get a pointer to the currently available loader intelhex container
+ *
+ * @returns  pointer to current loader container.
+ */
+ihexContainer_t * usb_vendor_hex_transfer_get_loader_container(void);
+
 /** @} */
 
 #ifdef __cplusplus
