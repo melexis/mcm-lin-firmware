@@ -35,6 +35,7 @@ typedef enum BusUser_e {
 typedef enum UartMode_e {
     MODE_UNKNOWN = 0,
     MODE_BOOTLOADER,
+    MODE_BOOTLOADER_LIN,
     MODE_APPLICATION,
     MODE_OTA,
 } BusMode_t;

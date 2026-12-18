@@ -31,6 +31,7 @@
 #include "usb_descriptors.h"
 #include "usb_vendor_bulk.h"
 
+#include "vendor_req_hndl/usb_vendor_btl_lin.h"
 #include "vendor_req_hndl/usb_vendor_btl_ppm.h"
 #include "vendor_req_hndl/usb_vendor_config.h"
 #include "vendor_req_hndl/usb_vendor_hex_transfer.h"
@@ -67,6 +68,7 @@ typedef enum vendor_request_e {
     MCM_VENDOR_REQUEST_BOOTLOADER_DO = 0x31,
     MCM_VENDOR_REQUEST_BOOTLOADER_UART = 0x32,
     MCM_VENDOR_REQUEST_BOOTLOADER_PPM = 0x33,
+    MCM_VENDOR_REQUEST_BOOTLOADER_LIN = 0x34,
     MCM_VENDOR_REQUEST_OTA_DO_TRANSFER = 0x80,
     MCM_VENDOR_REQUEST_OTA_UPDATE_BOOT_PARTITION = 0x81,
     MCM_VENDOR_REQUEST_RESTART = 0xE0,
@@ -98,6 +100,7 @@ static const struct {
     {MCM_VENDOR_REQUEST_LIN_COMM, vendor_handle_class_control_request_lin_comm},
     {MCM_VENDOR_REQUEST_BOOTLOADER_DO_TRANSFER, vendor_handle_class_control_request_hex_transfer},
     {MCM_VENDOR_REQUEST_BOOTLOADER_PPM, vendor_handle_class_control_request_btl_ppm},
+    {MCM_VENDOR_REQUEST_BOOTLOADER_LIN, vendor_handle_class_control_request_btl_lin},
     {MCM_VENDOR_REQUEST_OTA_DO_TRANSFER, vendor_handle_class_control_request_ota_transfer},
     {MCM_VENDOR_REQUEST_OTA_UPDATE_BOOT_PARTITION, vendor_handle_class_control_request_ota_boot},
     {MCM_VENDOR_REQUEST_RESTART, vendor_handle_class_control_request_reset},

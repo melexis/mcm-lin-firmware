@@ -37,10 +37,10 @@
 #include "lin_master.h"
 #include "ota_support.h"
 #include "ppm_bootloader.h"
+#include "mlx_loader.h"
 #include "power_ctrl.h"
 #include "usb_device.h"
 #include "webserver.h"
-#include "rmt_fast.h"
 
 static const char *TAG = "main";
 
@@ -70,18 +70,7 @@ void app_main(void) {
 
     ppmbtl_init();
 
-    powerctrl_slaveEnable();
-    (void)busmngr_ClaimInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
-    (void)ppmbtl_disable();
-    vTaskDelay(pdMS_TO_TICKS(250));
-    (void)rmt_fast_init(CONFIG_FAST_PHY_TX, CONFIG_FAST_PHY_RX);
-    (void)rmt_fast_enable();
-    uint8_t msg[] = {0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa, 0x55, 0xaa};
-    esp_err_t fast_res = rmt_fast_send_message(msg, sizeof(msg));
-    ESP_LOGI(TAG, "rmt_fast_send_message loopback result: %s (%d)", esp_err_to_name(fast_res), fast_res);
-    (void)rmt_fast_disable();
-    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
-    powerctrl_slaveDisable();
+    mlxldr_init();
 
     (void)otasupport_ImageBootSuccess();
 

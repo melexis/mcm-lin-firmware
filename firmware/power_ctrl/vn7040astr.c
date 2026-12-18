@@ -123,3 +123,15 @@ void ppmbtl_chipPower(bool enable) {
 bool ppmbtl_chipPowered(void) {
     return powerctrl_slaveEnabled();
 }
+
+void mlxldr_chipPower(bool enable) {
+    if (enable) {
+        powerctrl_slaveEnable();
+    } else {
+        powerctrl_slaveDisable();
+    }
+}
+
+bool mlxldr_chipPowered(void) {
+    return powerctrl_slaveEnabled();
+}

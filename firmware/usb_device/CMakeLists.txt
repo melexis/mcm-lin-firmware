@@ -3,6 +3,7 @@ idf_component_register(
          "src/usb_device.c"
          "src/usb_vendor_bulk.c"
          "src/vendor_device.c"
+         "src/vendor_req_hndl/usb_vendor_btl_lin.c"
          "src/vendor_req_hndl/usb_vendor_btl_ppm.c"
          "src/vendor_req_hndl/usb_vendor_config.c"
          "src/vendor_req_hndl/usb_vendor_hex_transfer.c"
@@ -24,6 +25,7 @@ idf_component_register(
              json
              lin_master
              mlx_err
+             mlx_loader
              networking
              ota_support
              ppm_bootloader
