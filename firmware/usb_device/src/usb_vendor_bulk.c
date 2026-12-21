@@ -48,6 +48,7 @@ RingbufHandle_t bulk_tx_buf_handle;
 static TaskHandle_t taskHandle;
 static bulk_task_handle_t bulk_task_handle = NULL;
 static mlx_command_handle_t command_handle = NULL;
+static SemaphoreHandle_t bulkTaskGotoSuspend;
 
 #define USB_PACKET_HEADER 0xAA55AA55
 typedef struct bulk_msg_header_s {
@@ -104,7 +105,9 @@ static void usb_vendor_bulk_task(void *arg) {
                 bulk_task_handle = NULL;
             }
         } else {
+            xSemaphoreGive(bulkTaskGotoSuspend);
             vTaskSuspend(NULL);
+            xSemaphoreTake(bulkTaskGotoSuspend, portMAX_DELAY);
             buffer_wr_ptr = 0;
         }
     }
@@ -171,7 +174,7 @@ static int32_t usb_vendor_bulk_command_handler(char *buffer, int32_t buffer_wr_p
         }
 
         if (buffer_rd_ptr != 0) {
-            memcpy(&buffer[0], &buffer[buffer_rd_ptr], buffer_wr_ptr - buffer_rd_ptr);
+            memmove(&buffer[0], &buffer[buffer_rd_ptr], buffer_wr_ptr - buffer_rd_ptr);
             buffer_wr_ptr -= buffer_rd_ptr;
         }
     }
@@ -191,7 +194,9 @@ esp_err_t usb_vendor_bulk_init(void) {
         return ESP_FAIL;
     }
 
-    xTaskCreate(usb_vendor_bulk_task, "usb_vendor_bulk_task", 2048 * 2, NULL, configMAX_PRIORITIES - 2, &taskHandle);
+    bulkTaskGotoSuspend = xSemaphoreCreateBinary();
+    xTaskCreate(usb_vendor_bulk_task, "usb_vendor_bulk_task", 2048 * 4, NULL, configMAX_PRIORITIES - 2, &taskHandle);
+    xSemaphoreGive(bulkTaskGotoSuspend);
     return ESP_OK;
 }
 
@@ -201,6 +206,7 @@ esp_err_t usb_vendor_bulk_start_raw(bulk_task_handle_t handle) {
     if (bulk_task_handle == NULL) {
         usb_vendor_bulk_flush_buffers();
         bulk_task_handle = handle;
+        xSemaphoreGive(bulkTaskGotoSuspend);
         vTaskResume(taskHandle);
         retval = ESP_OK;
     }
@@ -222,6 +228,8 @@ esp_err_t usb_vendor_bulk_start_command(mlx_command_handle_t handle) {
 esp_err_t usb_vendor_bulk_stop(void) {
     bulk_task_handle = NULL;
     command_handle = NULL;
+    /* wait for task to stop */
+    (void)xSemaphoreTake(bulkTaskGotoSuspend, portMAX_DELAY);
     return ESP_OK;
 }
 
@@ -246,9 +254,12 @@ bool usb_vendor_bulk_write_response(uint16_t command, const uint8_t * data, uint
         messheader->length = messlen;
         messheader->command = command;
         messheader->reserved = 0u;
-        memcpy(&message[sizeof(bulk_msg_header_t)], data, datalen);
+        if ((data != NULL) && (datalen > 0u)) {
+            memcpy(&message[sizeof(bulk_msg_header_t)], data, datalen);
+        }
         *((uint16_t*)&message[messlen - 2u]) = crc_calc16bitCrc(message, messlen - 2u, 0x1D0Fu);
         usb_vendor_bulk_write_raw((const char*)message, messlen);
+        free(message);
         retval = true;
     }
     return retval;
@@ -261,7 +272,9 @@ bool usb_vendor_bulk_write_error(uint16_t command, int error, const char *error_
         *(uint16_t*)(&data[0]) = command;
         *(uint16_t*)(&data[2]) = error;
         memcpy(&data[4], error_msg, strlen(error_msg));
-        return usb_vendor_bulk_write_response(MCM_BULK_MSG_ERROR_REPORT, (const uint8_t*)data, datalen);
+        bool res = usb_vendor_bulk_write_response(MCM_BULK_MSG_ERROR_REPORT, (const uint8_t*)data, datalen);
+        free(data);
+        return res;
     }
     return false;
 }
