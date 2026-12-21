@@ -55,9 +55,11 @@ static httpd_handle_t start_webserver(void) {
     httpd_ssl_config_t conf = HTTPD_SSL_CONFIG_DEFAULT();
     conf.httpd.max_open_sockets = MAX_WWW_CLIENTS;
     conf.httpd.max_uri_handlers = WSS_NR_OF_URI_HANDLERS + REST_NR_OF_URI_HANDLERS + WWW_NR_OF_URI_HANDLERS;
+    conf.httpd.lru_purge_enable = true;
     conf.httpd.uri_match_fn = httpd_uri_match_wildcard;   /* enable wildcard uri matching */
 
     conf.httpd.keep_alive_enable = true;  /* keep alive handled by httpd */
+    conf.session_tickets = true;
 
     extern const unsigned char servercert_start[] asm ("_binary_servercert_pem_start");
     extern const unsigned char servercert_end[]   asm ("_binary_servercert_pem_end");
