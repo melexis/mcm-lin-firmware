@@ -414,7 +414,7 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
             if (ldrstat >= 0) {
                 retval = WSS_ERR_NONE;
             } else {
-                cJSON_AddStringToObject(result, "message", mlxldr_err_to_string());
+                cJSON_AddStringToObject(result, "message", mlxldr_err_to_string(ldrstat));
                 retval = WSS_ERR_ALREADY_SET;
             }
         } else {

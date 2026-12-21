@@ -166,7 +166,7 @@ static bool bulk_btl_lin_command_handler(uint16_t command, const uint8_t * data,
     if (result < MLX_OK) {
         if (ldrstat < 0) {
             char err_msg[128];
-            (void)snprintf(err_msg, sizeof(err_msg), "Bootloader error: %s", mlxldr_err_to_string());
+            (void)snprintf(err_msg, sizeof(err_msg), "Bootloader error: %s", mlxldr_err_to_string(ldrstat));
             usb_vendor_bulk_write_error(command,
                                         ldrstat,
                                         err_msg);
