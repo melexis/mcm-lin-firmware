@@ -24,10 +24,16 @@
 
 #include "driver/gpio.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_log.h"
+#include "esp_rom_sys.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "sdkconfig.h"
 
 #include "power_ctrl.h"
+
+static const char *TAG = "slpwr";
 
 #if (CONFIG_SLAVE_POWER_SENSE != 4)
 #error "slave power adc channel is wrong"
@@ -35,6 +41,7 @@
 
 adc_oneshot_unit_handle_t adc1_handle = NULL;
 adc_oneshot_unit_handle_t adc2_handle = NULL;
+static portMUX_TYPE slpwr_spinlock = portMUX_INITIALIZER_UNLOCKED;
 
 /** SLAVE_CUR adc channel (GPIO4=ADC1_3) */
 #define ADC_CHANNEL_CUR_SENSE ADC_CHANNEL_3
@@ -71,7 +78,65 @@ void powerctrl_init(void) {
 }
 
 void powerctrl_slaveEnable(void) {
+    if (powerctrl_slaveEnabled()) {
+        return;
+    }
+
+    int32_t vsup = powerctrl_getSupplyVoltage();
+    int32_t vbus = powerctrl_getBusVoltage();
+    int32_t max_dv = 0;
+    uint32_t max_ton = 0u;
+    int steps_run = 0;
+
+    if ((vsup > 3000) && (vbus < (vsup - 500))) {
+        uint32_t ton_us = 16u;
+        for (int step = 0; step < 30; step++) {
+            steps_run = step + 1;
+            int32_t vbus_prev = vbus;
+
+            for (int p = 0; p < 5; p++) {
+                portENTER_CRITICAL(&slpwr_spinlock);
+                gpio_set_level((gpio_num_t)CONFIG_SLAVE_POWER_CTRL, 1u);
+                esp_rom_delay_us(ton_us);
+                gpio_set_level((gpio_num_t)CONFIG_SLAVE_POWER_CTRL, 0u);
+                portEXIT_CRITICAL(&slpwr_spinlock);
+
+                esp_rom_delay_us(200u);
+            }
+
+            vbus = powerctrl_getBusVoltage();
+            if (ton_us > max_ton) {
+                max_ton = ton_us;
+            }
+
+            int32_t dv = vbus - vbus_prev;
+            if (dv > max_dv) {
+                max_dv = dv;
+            }
+
+            if (vbus >= (vsup - 500)) {
+                break;
+            }
+
+            if (dv < 300) {
+                if (ton_us < 32u) {
+                    ton_us += 1u;
+                }
+            } else if (dv > 900) {
+                if (ton_us > 12u) {
+                    ton_us -= 2u;
+                }
+            } else if (dv > 600) {
+                if (ton_us > 12u) {
+                    ton_us -= 1u;
+                }
+            }
+        }
+    }
+
     gpio_set_level((gpio_num_t)CONFIG_SLAVE_POWER_CTRL, 1u);
+    ESP_LOGD(TAG, "slaveEnable done: steps=%d max_ton=%u max_dv=%d vbus=%d",
+             steps_run, (unsigned)max_ton, (int)max_dv, (int)powerctrl_getBusVoltage());
 }
 
 void powerctrl_slaveDisable(void) {
@@ -134,6 +199,17 @@ int32_t ppmbtl_getVChip(void) {
 
 void mlxldr_chipPower(bool enable) {
     if (enable) {
+        if (!powerctrl_slaveEnabled()) {
+            int32_t vbus_prev = powerctrl_getBusVoltage();
+            for (int i = 0; (i < 40) && (vbus_prev >= 650); i++) {
+                vTaskDelay(pdMS_TO_TICKS(25));
+                int32_t vbus_now = powerctrl_getBusVoltage();
+                if (vbus_now >= (vbus_prev - 50)) {
+                    break;
+                }
+                vbus_prev = vbus_now;
+            }
+        }
         powerctrl_slaveEnable();
     } else {
         powerctrl_slaveDisable();
