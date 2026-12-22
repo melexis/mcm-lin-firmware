@@ -21,13 +21,22 @@
 #include "esp_err.h"
 #include "esp_log.h"
 
+#include "bus_manager.h"
 #include "usb_descriptors.h"
+#include "usb_vendor_bulk.h"
 #include "vendor_device.h"
 #include "sdkconfig.h"
 
 #include "usb_device.h"
 
 static const char *TAG = "usb-device";
+
+static void usbdevice_release_claims(void) {
+    (void)usb_vendor_bulk_stop();
+    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
+    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
+    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+}
 
 
 void usbdevice_init(void) {
@@ -52,7 +61,7 @@ void tud_mount_cb(void) {
 /** Invoked when device is unmounted */
 void tud_umount_cb(void) {
     ESP_LOGI(TAG, "unmounted");
-    /* release slave interface claims */
+    usbdevice_release_claims();
 }
 
 /** Invoked when usb bus is suspended
@@ -63,7 +72,7 @@ void tud_umount_cb(void) {
 void tud_suspend_cb(bool remote_wakeup_en) {
     (void)remote_wakeup_en;
     ESP_LOGI(TAG, "suspend");
-    /* release slave interface claims */
+    usbdevice_release_claims();
 }
 
 /** Invoked when usb bus is resumed */

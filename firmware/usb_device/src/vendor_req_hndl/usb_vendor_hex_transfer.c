@@ -58,20 +58,10 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
 static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_ptr) {
     int32_t buffer_rd_ptr = 0;
     size_t item_size = 0;
-    size_t max_read = BULK_TASK_BUFFER_LEN / 4;
-    if ((buffer_wr_ptr < 0) || ((size_t)buffer_wr_ptr >= (BULK_TASK_BUFFER_LEN - 1))) {
-        max_read = 0;
-    } else if (((size_t)buffer_wr_ptr + max_read) >= BULK_TASK_BUFFER_LEN) {
-        max_read = (BULK_TASK_BUFFER_LEN - 1) - (size_t)buffer_wr_ptr;
-    }
-
-    char *item = NULL;
-    if (max_read > 0) {
-        item = (char *)xRingbufferReceiveUpTo(bulk_rx_buf_handle,
-                                              &item_size,
-                                              pdMS_TO_TICKS(25),
-                                              max_read);
-    }
+    char *item = (char *)xRingbufferReceiveUpTo(bulk_rx_buf_handle,
+                                                &item_size,
+                                                pdMS_TO_TICKS(25),
+                                                BULK_TASK_BUFFER_LEN / 4);
     if (item != NULL) {
         if (item_size > 0) {
             memcpy(&buffer[buffer_wr_ptr], item, item_size);
@@ -82,7 +72,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
 
         /* replace newline chars for later strlen usage */
         size_t temp_ptr = 0;
-        while (temp_ptr < (size_t)buffer_wr_ptr) {
+        while (temp_ptr < buffer_wr_ptr) {
             if ((buffer[temp_ptr] == '\n') || (buffer[temp_ptr] == '\r')) {
                 buffer[temp_ptr] = 0;
             }
@@ -93,22 +83,15 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
     if (buffer_wr_ptr > 9) {
         /* one line of intelhex has at least 9 chars for the start */
         while (buffer_rd_ptr < buffer_wr_ptr) {
-            while ((buffer_rd_ptr < buffer_wr_ptr) && (buffer[buffer_rd_ptr] == '\0')) {
+            while ((buffer[buffer_rd_ptr] == '\0') && (buffer_rd_ptr < buffer_wr_ptr)) {
                 buffer_rd_ptr++;
             }
             if (buffer_rd_ptr >= buffer_wr_ptr) {
                 break;
             }
-
-            size_t line_len = strlen(&buffer[buffer_rd_ptr]);
-            if (((buffer_rd_ptr + (int32_t)line_len) >= buffer_wr_ptr) && btl_transfer_mode) {
-                /* trailing line is not yet terminated by a newline; wait for more data */
-                break;
-            }
-
             ihexContainer_t * container = NULL;
             if (intelhex_readLine(&buffer[buffer_rd_ptr], &btl_ihex_ext_address, &container) == true) {
-                buffer_rd_ptr += (int32_t)line_len;
+                buffer_rd_ptr += strlen(&buffer[buffer_rd_ptr]);
                 if (container != NULL) {
                     container->prev = btl_ihex_prev_container;
                     if (btl_ihex_prev_container != NULL) {
@@ -119,8 +102,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
                     btl_ihex_prev_container = container;
                 }
             } else {
-                /* skip invalid or non-hex line */
-                buffer_rd_ptr += (int32_t)line_len;
+                break;
             }
         }
 
@@ -131,7 +113,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
         }
     }
 
-    if (!btl_transfer_mode && (item == NULL) && (buffer_wr_ptr <= 9)) {
+    if ((!btl_transfer_mode) && ((buffer_wr_ptr <= 9) || (item == NULL))) {
         /* done transferring and processing */
         buffer_wr_ptr = -1;
         usb_vendor_bulk_write_string("OK\n");
