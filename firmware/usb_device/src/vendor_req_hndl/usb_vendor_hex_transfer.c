@@ -80,8 +80,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
         }
     }
 
-    if (buffer_wr_ptr > 9) {
-        /* one line of intelhex has at least 9 chars for the start */
+    if (buffer_wr_ptr > 0) {
         while (buffer_rd_ptr < buffer_wr_ptr) {
             while ((buffer[buffer_rd_ptr] == '\0') && (buffer_rd_ptr < buffer_wr_ptr)) {
                 buffer_rd_ptr++;
@@ -89,9 +88,14 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
             if (buffer_rd_ptr >= buffer_wr_ptr) {
                 break;
             }
+            size_t line_len = strlen(&buffer[buffer_rd_ptr]);
+            if (btl_transfer_mode && ((buffer_rd_ptr + (int32_t)line_len) >= buffer_wr_ptr)) {
+                /* Wait for the rest of the record to arrive unless transfer has stopped */
+                break;
+            }
             ihexContainer_t * container = NULL;
             if (intelhex_readLine(&buffer[buffer_rd_ptr], &btl_ihex_ext_address, &container) == true) {
-                buffer_rd_ptr += strlen(&buffer[buffer_rd_ptr]);
+                buffer_rd_ptr += line_len;
                 if (container != NULL) {
                     container->prev = btl_ihex_prev_container;
                     if (btl_ihex_prev_container != NULL) {
@@ -113,10 +117,20 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
         }
     }
 
-    if ((!btl_transfer_mode) && ((buffer_wr_ptr <= 9) || (item == NULL))) {
-        /* done transferring and processing */
-        buffer_wr_ptr = -1;
-        usb_vendor_bulk_write_string("OK\n");
+    if ((!btl_transfer_mode) && (item == NULL)) {
+        if (buffer_wr_ptr == 0) {
+            /* done transferring and processing */
+            buffer_wr_ptr = -1;
+            usb_vendor_bulk_write_string("OK\n");
+        } else {
+            if (btl_ihex_first_container[btl_transfer_slot] != NULL) {
+                intelhex_free(btl_ihex_first_container[btl_transfer_slot]);
+                btl_ihex_first_container[btl_transfer_slot] = NULL;
+            }
+            btl_ihex_prev_container = NULL;
+            buffer_wr_ptr = -1;
+            usb_vendor_bulk_write_string("FAIL: Invalid HEX record\n");
+        }
     }
 
     return buffer_wr_ptr;

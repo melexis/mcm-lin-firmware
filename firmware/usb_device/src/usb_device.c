@@ -33,9 +33,11 @@ static const char *TAG = "usb-device";
 
 static void usbdevice_release_claims(void) {
     (void)usb_vendor_bulk_stop();
-    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
-    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
-    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+    if (!usb_vendor_bulk_is_busy()) {
+        (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
+        (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
+        (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+    }
 }
 
 

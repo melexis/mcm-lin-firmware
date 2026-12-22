@@ -62,6 +62,8 @@ esp_err_t usb_vendor_bulk_start_command(mlx_command_handle_t handle);
 
 esp_err_t usb_vendor_bulk_stop(void);
 
+bool usb_vendor_bulk_is_busy(void);
+
 /**
  *
  */

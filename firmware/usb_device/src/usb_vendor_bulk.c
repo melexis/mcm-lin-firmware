@@ -35,6 +35,7 @@
 #include "tinyusb.h"
 
 #include "sdkconfig.h"
+#include "bus_manager.h"
 #include "mlx_crc.h"
 #include "mlx_err.h"
 
@@ -46,8 +47,12 @@ RingbufHandle_t bulk_rx_buf_handle;
 RingbufHandle_t bulk_tx_buf_handle;
 
 static TaskHandle_t taskHandle;
-static bulk_task_handle_t bulk_task_handle = NULL;
-static mlx_command_handle_t command_handle = NULL;
+static volatile bulk_task_handle_t bulk_task_handle = NULL;
+static volatile mlx_command_handle_t command_handle = NULL;
+static volatile uint32_t bulk_session_gen = 0u;
+static volatile bool bulk_in_callback = false;
+static volatile bool bulk_stop_pending = false;
+static volatile bool bulk_release_claims_pending = false;
 
 #define USB_PACKET_HEADER 0xAA55AA55
 typedef struct bulk_msg_header_s {
@@ -92,25 +97,47 @@ static void usb_vendor_bulk_task(void *arg) {
     (void)arg;
     char *buffer = (char*) malloc(BULK_TASK_BUFFER_LEN);
     int32_t buffer_wr_ptr = 0;
-    bulk_task_handle_t prev_handle = NULL;
+    uint32_t prev_session_gen = 0u;
 
     while (1) {
+        if (bulk_stop_pending) {
+            bulk_task_handle = NULL;
+            command_handle = NULL;
+            bulk_stop_pending = false;
+        }
+        if (bulk_release_claims_pending) {
+            bulk_release_claims_pending = false;
+            (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
+            (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
+            (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+        }
+
         bulk_task_handle_t cur_handle = bulk_task_handle;
+        uint32_t cur_gen = bulk_session_gen;
         if (cur_handle != NULL) {
-            if (cur_handle != prev_handle) {
+            if (cur_gen != prev_session_gen) {
                 buffer_wr_ptr = 0;
-                prev_handle = cur_handle;
+                prev_session_gen = cur_gen;
             }
+            bulk_in_callback = true;
             buffer_wr_ptr = cur_handle(buffer, buffer_wr_ptr);
-            if (buffer_wr_ptr < 0) {
-                if (bulk_task_handle == cur_handle) {
+            bulk_in_callback = false;
+            if (bulk_release_claims_pending) {
+                bulk_release_claims_pending = false;
+                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
+                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
+                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+            }
+            if ((buffer_wr_ptr < 0) || (bulk_session_gen != cur_gen) || bulk_stop_pending) {
+                if ((bulk_session_gen == cur_gen) && (bulk_task_handle == cur_handle)) {
                     bulk_task_handle = NULL;
                 }
-                prev_handle = NULL;
+                bulk_stop_pending = false;
+                prev_session_gen = 0u;
                 buffer_wr_ptr = 0;
             }
         } else {
-            prev_handle = NULL;
+            prev_session_gen = 0u;
             vTaskSuspend(NULL);
             buffer_wr_ptr = 0;
         }
@@ -209,7 +236,19 @@ esp_err_t usb_vendor_bulk_init(void) {
 }
 
 esp_err_t usb_vendor_bulk_start_raw(bulk_task_handle_t handle) {
+    if (bulk_task_handle != NULL) {
+        bulk_stop_pending = true;
+        bulk_task_handle = NULL;
+        for (int i = 0; (i < 30) && bulk_in_callback; i++) {
+            vTaskDelay(pdMS_TO_TICKS(1));
+        }
+    }
+    bulk_stop_pending = false;
     usb_vendor_bulk_flush_buffers();
+    bulk_session_gen++;
+    if (bulk_session_gen == 0u) {
+        bulk_session_gen = 1u;
+    }
     bulk_task_handle = handle;
     vTaskResume(taskHandle);
     return ESP_OK;
@@ -223,7 +262,15 @@ esp_err_t usb_vendor_bulk_start_command(mlx_command_handle_t handle) {
 esp_err_t usb_vendor_bulk_stop(void) {
     bulk_task_handle = NULL;
     command_handle = NULL;
+    if (bulk_in_callback) {
+        bulk_stop_pending = true;
+        bulk_release_claims_pending = true;
+    }
     return ESP_OK;
+}
+
+bool usb_vendor_bulk_is_busy(void) {
+    return bulk_in_callback;
 }
 
 void usb_vendor_bulk_write_raw(const char *buffer, uint32_t length) {

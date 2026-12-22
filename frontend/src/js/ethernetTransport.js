@@ -87,6 +87,13 @@ export class EthernetTransport {
       });
 
       this.state.socket.addEventListener('close', (event) => {
+        Object.keys(this.state.clientTaskQueue).forEach((key) => {
+          const execFuncs = this.state.clientTaskQueue[key];
+          if (typeof (execFuncs.reject) === 'function') {
+            execFuncs.reject(new Error('Connection closed'));
+          }
+          delete this.state.clientTaskQueue[key];
+        });
         if (typeof (this.state.events.disconnect) === 'function') {
           this.state.events.disconnect(event.reason);
         }

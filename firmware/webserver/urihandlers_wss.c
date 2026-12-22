@@ -315,6 +315,63 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
     return retval;
 }
 
+static ihexContainer_t * wss_parse_hex_strict(const char * hex_str) {
+    if ((hex_str == NULL) || (hex_str[0] == '\0')) {
+        return NULL;
+    }
+
+    uint32_t extended_address = 0u;
+    ihexContainer_t * first_container = NULL;
+    ihexContainer_t * prev_container = NULL;
+    const char * p = hex_str;
+
+    while (*p != '\0') {
+        while ((*p == '\r') || (*p == '\n') || (*p == ' ') || (*p == '\t')) {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        const char * line_end = p;
+        while ((*line_end != '\0') && (*line_end != '\r') && (*line_end != '\n')) {
+            line_end++;
+        }
+        size_t line_len = (size_t)(line_end - p);
+        while ((line_len > 0u) && ((p[line_len - 1u] == ' ') || (p[line_len - 1u] == '\t'))) {
+            line_len--;
+        }
+
+        char * line_buf = (char *)malloc(line_len + 1u);
+        if (line_buf == NULL) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        memcpy(line_buf, p, line_len);
+        line_buf[line_len] = '\0';
+
+        ihexContainer_t * container = NULL;
+        bool ok = intelhex_readLine(line_buf, &extended_address, &container);
+        free(line_buf);
+
+        if (!ok) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        if (container != NULL) {
+            container->prev = prev_container;
+            if (prev_container != NULL) {
+                prev_container->next = container;
+            } else {
+                first_container = container;
+            }
+            prev_container = container;
+        }
+        p = line_end;
+    }
+
+    return first_container;
+}
+
 static wss_error_code_t wss_linloader_handler(const char* function, const cJSON * const params, cJSON * result) {
     wss_error_code_t retval = WSS_ERR_COMMAND_UNKNOWN;
 
@@ -401,12 +458,18 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
                 action = MLXLDR_ACT_VERIFY;
             }
 
-            ihexContainer_t * iHex = intelhex_read((char *)hexfile, strlen(hexfile));
+            ihexContainer_t * iHex = wss_parse_hex_strict(hexfile);
             ihexContainer_t * ldrHex = NULL;
+            bool ldr_valid = true;
             if ((loaderfile != NULL) && (strlen(loaderfile) > 0u)) {
-                ldrHex = intelhex_read((char *)loaderfile, strlen(loaderfile));
+                ldrHex = wss_parse_hex_strict(loaderfile);
+                if (ldrHex == NULL) {
+                    ldr_valid = false;
+                }
             }
-            int ldrstat = mlxldr_doAction(nad,
+            int ldrstat = ERR_BTL_FILE_NOT_LOADED;
+            if ((iHex != NULL) && ldr_valid) {
+                ldrstat = mlxldr_doAction(nad,
                                           lin_baudrate,
                                           fast_protocol,
                                           fast_baudrate,
@@ -417,10 +480,13 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
                                           action,
                                           iHex,
                                           ldrHex);
+            }
             if (ldrHex != NULL) {
                 intelhex_free(ldrHex);
             }
-            intelhex_free(iHex);
+            if (iHex != NULL) {
+                intelhex_free(iHex);
+            }
 
             if (ldrstat >= 0) {
                 retval = WSS_ERR_NONE;

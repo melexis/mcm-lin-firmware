@@ -21,6 +21,7 @@ const errorMsg = ref('');
 const isErrorMsg = ref(false);
 const progbarProgress = ref(0);
 const progbarIsAnimated = ref(false);
+const isBusy = ref(false);
 
 const flashKeys = [0, 0, 0, 0];
 const flashKeyError = ref(false);
@@ -74,18 +75,18 @@ function onFlashKeyChange () {
 
 function onFileChange (type, e) {
   const files = e.target.files || e.dataTransfer.files;
+  switch (type) {
+    case 'flash':
+      flashFile.value = null;
+      break;
+    case 'nvram':
+      nvramFile.value = null;
+      break;
+    case 'loader':
+      loaderFile.value = null;
+      break;
+  }
   if (!files.length) {
-    switch (type) {
-      case 'flash':
-        flashFile.value = null;
-        break;
-      case 'nvram':
-        nvramFile.value = null;
-        break;
-      case 'loader':
-        loaderFile.value = null;
-        break;
-    }
     return;
   }
 
@@ -139,10 +140,22 @@ function getFileContent (file) {
 }
 
 function program (operation, memory) {
+  if (isBusy.value) {
+    return;
+  }
   let file;
   progbarProgress.value = 0;
   progbarIsAnimated.value = true;
   setErrorMessage('', false);
+
+  const nadStr = String(linNad.value).trim();
+  const nadVal = Number(nadStr);
+  if (nadStr === '' || !Number.isInteger(nadVal) || nadVal < 1 || nadVal > 255) {
+    progbarProgress.value = 0;
+    progbarIsAnimated.value = false;
+    setErrorMessage('Node Address (NAD) must be an integer between 1 and 255');
+    return;
+  }
 
   if (memory === 'Flash') {
     file = flashFile.value;
@@ -156,20 +169,23 @@ function program (operation, memory) {
     setErrorMessage('Select a hex file first');
     return;
   }
-  doAction(operation, memory, file)
+  isBusy.value = true;
+  doAction(operation, memory, file, nadVal)
     .then(() => {
       progbarProgress.value = 100;
       progbarIsAnimated.value = false;
+      isBusy.value = false;
       setErrorMessage(`${operation} ${memory} finished successfully`, false);
     })
     .catch((error) => {
       progbarProgress.value = 0;
       progbarIsAnimated.value = false;
+      isBusy.value = false;
       setErrorMessage(error.message);
     });
 }
 
-async function doAction (operation, memory, file) {
+async function doAction (operation, memory, file, nadVal) {
   if (master === null || typeof (master) === 'undefined') {
     await connectMaster();
   }
@@ -185,7 +201,7 @@ async function doAction (operation, memory, file) {
   const params = {
     hexfile,
     memory: memory.toLowerCase(),
-    nad: Number(linNad.value),
+    nad: nadVal,
     linbaud: linBaud.value,
     fastbaud: fastBaud.value,
     nofast: !enFast.value,
@@ -199,7 +215,7 @@ async function doAction (operation, memory, file) {
 }
 
 function computedIdle () {
-  return (progbarProgress.value === 0) || (progbarProgress.value === 100);
+  return !isBusy.value && ((progbarProgress.value === 0) || (progbarProgress.value === 100));
 }
 
 function computedKeyEnabled () {
@@ -429,7 +445,7 @@ function computedNvramEnabled () {
         </div>
         <br>
         <div
-          v-if="computedLoaderEnabled()"
+          v-show="computedLoaderEnabled()"
           id="loader"
         >
           <h2>Loader</h2>
