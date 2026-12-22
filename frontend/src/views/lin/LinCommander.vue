@@ -19,9 +19,12 @@ const delayTime = ref(50);
 
 let linScript = null;
 const master = ref(null);
+let connectPromise = null;
+let isDisposed = false;
 let schedulePosition = 0;
 
 onMounted(async () => {
+  isDisposed = false;
   try {
     await connectMaster();
   } catch (error) {
@@ -30,15 +33,19 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(async () => {
+  isDisposed = true;
   stopSchedule();
-  if (master.value !== null && typeof (master.value) !== 'undefined') {
+  const conn = master.value;
+  if (conn !== null && typeof (conn) !== 'undefined') {
     try {
-      await master.value.disableSlavePower();
+      await conn.disableSlavePower();
     } catch {
       /* ignore error on unmount */
     }
-    master.value.disconnect();
-    master.value = null;
+    conn.disconnect();
+    if (master.value === conn) {
+      master.value = null;
+    }
   }
 });
 
@@ -72,20 +79,35 @@ function onLoadFile () {
 }
 
 function connectMaster () {
+  if (connectPromise !== null) {
+    return connectPromise;
+  }
   const conn = new EthMcm();
   conn.on('disconnect', function () {
     stopSchedule();
-    master.value = null;
+    if (master.value === conn) {
+      master.value = null;
+    }
   });
-  return conn.connect(location.hostname)
+  connectPromise = conn.connect(location.hostname)
     .then(() => {
+      if (isDisposed) {
+        conn.disconnect();
+        return Promise.reject(new Error('Component disposed'));
+      }
       master.value = conn;
     })
     .catch((error) => {
       stopSchedule();
-      master.value = null;
+      if (master.value === conn) {
+        master.value = null;
+      }
       return Promise.reject(error);
+    })
+    .finally(() => {
+      connectPromise = null;
     });
+  return connectPromise;
 }
 
 function handleSequence (seqNr, frameNr = 0) {

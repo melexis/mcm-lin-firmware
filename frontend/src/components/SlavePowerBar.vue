@@ -95,8 +95,8 @@ async function initPower () {
     } else {
       await updatePowerStatus();
     }
-  } catch {
-    /* ignore initial error */
+  } catch (error) {
+    console.error('Default VSUP enable failed:', error);
   }
 }
 
@@ -261,7 +261,11 @@ const iBusArea = computed(() => buildAreaPath('iBus', currentMaxScale.value));
     </button>
 
     <!-- Collapsible Side Panel -->
-    <div class="drawer-panel shadow-lg">
+    <div
+      class="drawer-panel shadow-lg"
+      :inert="!isOpen"
+      :aria-hidden="!isOpen"
+    >
       <div class="drawer-header d-flex align-items-center justify-content-between">
         <div class="d-flex align-items-center gap-2">
           <span class="fw-bold">VSUP Control</span>
