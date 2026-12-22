@@ -1,11 +1,12 @@
 <script setup>
-import { ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { EthMcm } from '../../js/ethMcm.js';
 import { lIfcWakeUp, lS2m, lM2s } from '../../js/linComm.js';
 import { LinScript, frameTypeWakeUp, frameTypeS2M, frameTypeM2S } from '../../js/linScript.js';
 
 import StatusMessage from '../../components/StatusMessage.vue';
 import AppLogger from '../../components/AppLogger.vue';
+import SlavePowerBar from '../../components/SlavePowerBar.vue';
 
 const logContent = ref([]);
 const linFile = ref(null);
@@ -17,8 +18,29 @@ const scheduleRunning = ref(false);
 const delayTime = ref(50);
 
 let linScript = null;
-let master = null;
+const master = ref(null);
 let schedulePosition = 0;
+
+onMounted(async () => {
+  try {
+    await connectMaster();
+  } catch (error) {
+    console.log(error);
+  }
+});
+
+onBeforeUnmount(async () => {
+  stopSchedule();
+  if (master.value !== null && typeof (master.value) !== 'undefined') {
+    try {
+      await master.value.disableSlavePower();
+    } catch {
+      /* ignore error on unmount */
+    }
+    master.value.disconnect();
+    master.value = null;
+  }
+});
 
 function onFileChange (e) {
   const files = e.target.files || e.dataTransfer.files;
@@ -30,6 +52,9 @@ function onFileChange (e) {
 }
 
 function onLoadFile () {
+  if (!linFile.value) {
+    return;
+  }
   statusMsg.value = '';
   statusMsgIsError.value = false;
   fileStatus.value = '';
@@ -47,27 +72,27 @@ function onLoadFile () {
 }
 
 function connectMaster () {
-  logInfo('Connecting...');
-  master = new EthMcm();
-  master.on('disconnect', function () {
+  const conn = new EthMcm();
+  conn.on('disconnect', function () {
     stopSchedule();
-    master = null;
+    master.value = null;
   });
-  return master.connect(location.hostname)
+  return conn.connect(location.hostname)
+    .then(() => {
+      master.value = conn;
+    })
     .catch((error) => {
       stopSchedule();
-      master = null;
+      master.value = null;
       return Promise.reject(error);
     });
 }
 
 function handleSequence (seqNr, frameNr = 0) {
   return new Promise(function (resolve, reject) {
-    if (master === null || typeof (master) === 'undefined') {
+    if (master.value === null || typeof (master.value) === 'undefined' || !master.value.isConnected()) {
+      logInfo('Connecting...');
       connectMaster()
-        .then(() => {
-          return master.enableSlavePower();
-        })
         .then(() => {
           handleSequence(seqNr)
             .then(() => { resolve(); })
@@ -93,7 +118,7 @@ function handleSequence (seqNr, frameNr = 0) {
       };
       switch (frame.type) {
         case frameTypeWakeUp:
-          lIfcWakeUp(master).then(
+          lIfcWakeUp(master.value).then(
             function () {
               logInfo(`${script.name} : wake up pulse`);
               nextFrame();
@@ -105,7 +130,7 @@ function handleSequence (seqNr, frameNr = 0) {
           );
           break;
         case frameTypeS2M:
-          lS2m(master, linScript.getBaudrate(), frame.enhancedCrc, frame.frameId, frame.datalength).then(
+          lS2m(master.value, linScript.getBaudrate(), frame.enhancedCrc, frame.frameId, frame.datalength).then(
             function (data) {
               logInfo(`${script.name} : ${byteToHexStr(frame.frameId)} - ${payloadToHexStr(data)}`);
               nextFrame();
@@ -117,7 +142,7 @@ function handleSequence (seqNr, frameNr = 0) {
           );
           break;
         case frameTypeM2S:
-          lM2s(master, linScript.getBaudrate(), frame.enhancedCrc, frame.frameId, frame.payload).then(
+          lM2s(master.value, linScript.getBaudrate(), frame.enhancedCrc, frame.frameId, frame.payload).then(
             function () {
               logInfo(`${script.name} : ${byteToHexStr(frame.frameId)} - ${payloadToHexStr(frame.payload)}`);
               nextFrame();
@@ -148,9 +173,10 @@ function stepSchedule () {
           schedulePosition = 0;
         }
         if (scheduleRunning.value === true) {
+          const delayMs = Math.max(10, parseInt(delayTime.value, 10) || 50);
           setTimeout(function () {
             stepSchedule();
-          }, parseInt(delayTime.value));
+          }, delayMs);
         }
       },
       function (error) {
@@ -198,6 +224,10 @@ function logError (message) {
     <div class="container">
       <br>
       <h1>LIN Commander</h1>
+      <SlavePowerBar
+        :master="master"
+        :default-enabled="true"
+      />
       <form>
         <input
           id="linFile"
@@ -208,6 +238,7 @@ function logError (message) {
         <button
           type="button"
           class="btn btn-primary"
+          :disabled="!linFile"
           @click="onLoadFile()"
         >
           Load LIN file

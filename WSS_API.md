@@ -169,7 +169,12 @@ Response
 {
   "id": "my_message_id",
   "type": "ack",
-  "payload": { }
+  "payload": {
+    "switch_enabled": <boolean>,
+    "supply_voltage": <number>,
+    "bus_voltage": <number>,
+    "slave_current": <number>
+  }
 }
 ```
 
@@ -195,7 +200,10 @@ Response
   "id": "my_message_id",
   "type": "ack",
   "payload": {
-    "switch_enabled": <boolean>
+    "switch_enabled": <boolean>,
+    "supply_voltage": <number>,
+    "bus_voltage": <number>,
+    "slave_current": <number>
   }
 }
 ```
