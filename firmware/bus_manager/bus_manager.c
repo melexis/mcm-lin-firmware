@@ -24,6 +24,7 @@
 #include "esp_log.h"
 
 #include "ppm_bootloader.h"
+#include "mlx_loader.h"
 #include "lin_master.h"
 
 #include "bus_manager.h"
@@ -55,6 +56,10 @@ esp_err_t busmngr_ClaimInterface(BusUser_t user, BusMode_t mode) {
                 gpio_set_level((gpio_num_t)CONFIG_BUS_VOLTAGE_VOUT_CTRL, 1u); /* TODO make configurable */
                 retval = ppmbtl_enable();
                 break;
+            case MODE_BOOTLOADER_LIN:
+                gpio_set_level((gpio_num_t)CONFIG_BUS_VOLTAGE_VOUT_CTRL, 1u);
+                retval = mlxldr_enable();
+                break;
             case MODE_APPLICATION:
                 gpio_set_level((gpio_num_t)CONFIG_BUS_VOLTAGE_VOUT_CTRL, 1u);
                 retval = linmaster_enable();
@@ -79,6 +84,10 @@ esp_err_t busmngr_ReleaseInterface(BusUser_t user, BusMode_t mode) {
             case MODE_BOOTLOADER:
                 gpio_set_level((gpio_num_t)CONFIG_BUS_VOLTAGE_VOUT_CTRL, 0u);
                 (void)ppmbtl_disable();
+                break;
+            case MODE_BOOTLOADER_LIN:
+                gpio_set_level((gpio_num_t)CONFIG_BUS_VOLTAGE_VOUT_CTRL, 0u);
+                (void)mlxldr_disable();
                 break;
             case MODE_APPLICATION:
                 gpio_set_level((gpio_num_t)CONFIG_BUS_VOLTAGE_VOUT_CTRL, 0u);

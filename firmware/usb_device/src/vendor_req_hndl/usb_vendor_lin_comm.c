@@ -131,8 +131,11 @@ bool vendor_handle_class_control_request_lin_comm(uint8_t rhport,
             if (request->wValue == 1) {
                 ESP_LOGI(TAG, "enable lin mode");
                 if (busmngr_ClaimInterface(USER_USB_VENDOR, MODE_APPLICATION) == ESP_OK) {
+                    if (usb_vendor_bulk_start_command(bulk_lin_command_handler) != ESP_OK) {
+                        (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+                        return false;
+                    }
                     powerctrl_slaveEnable();
-                    (void)usb_vendor_bulk_start_command(bulk_lin_command_handler);
                 }
                 return tud_control_xfer(rhport, request, NULL, 0);
             } else {

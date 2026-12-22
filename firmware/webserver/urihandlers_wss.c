@@ -33,6 +33,7 @@
 #include "device_info.h"
 #include "lin_master.h"
 #include "mlx_err.h"
+#include "mlx_loader.h"
 #include "power_ctrl.h"
 #include "ppm_bootloader.h"
 #include "wifi.h"
@@ -314,6 +315,236 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
     return retval;
 }
 
+static int wss_hex_nibble(char c) {
+    if ((c >= '0') && (c <= '9')) {
+        return c - '0';
+    }
+    if ((c >= 'A') && (c <= 'F')) {
+        return c - 'A' + 10;
+    }
+    if ((c >= 'a') && (c <= 'f')) {
+        return c - 'a' + 10;
+    }
+    return -1;
+}
+
+static ihexContainer_t * wss_parse_hex_strict(const char * hex_str) {
+    if ((hex_str == NULL) || (hex_str[0] == '\0')) {
+        return NULL;
+    }
+
+    uint32_t extended_address = 0u;
+    ihexContainer_t * first_container = NULL;
+    ihexContainer_t * prev_container = NULL;
+    const char * p = hex_str;
+
+    while (*p != '\0') {
+        while ((*p == '\r') || (*p == '\n') || (*p == ' ') || (*p == '\t')) {
+            p++;
+        }
+        if (*p == '\0') {
+            break;
+        }
+        const char * line_end = p;
+        while ((*line_end != '\0') && (*line_end != '\r') && (*line_end != '\n')) {
+            line_end++;
+        }
+        size_t line_len = (size_t)(line_end - p);
+        while ((line_len > 0u) && ((p[line_len - 1u] == ' ') || (p[line_len - 1u] == '\t'))) {
+            line_len--;
+        }
+
+        if ((line_len < 11u) || ((line_len % 2u) == 0u) || (p[0] != ':')) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        for (size_t i = 1u; i < line_len; i++) {
+            if (wss_hex_nibble(p[i]) < 0) {
+                intelhex_free(first_container);
+                return NULL;
+            }
+        }
+        uint8_t byte_count = (uint8_t)((wss_hex_nibble(p[1]) << 4) | wss_hex_nibble(p[2]));
+        uint8_t rec_type = (uint8_t)((wss_hex_nibble(p[7]) << 4) | wss_hex_nibble(p[8]));
+        if ((size_t)byte_count != (((line_len - 1u) / 2u) - 5u)) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        if ((rec_type > 5u) ||
+            ((rec_type == 1u) && (byte_count != 0u)) ||
+            (((rec_type == 2u) || (rec_type == 4u)) && (byte_count != 2u)) ||
+            (((rec_type == 3u) || (rec_type == 5u)) && (byte_count != 4u))) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+
+        char * line_buf = (char *)malloc(line_len + 1u);
+        if (line_buf == NULL) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        memcpy(line_buf, p, line_len);
+        line_buf[line_len] = '\0';
+
+        ihexContainer_t * container = NULL;
+        bool ok = intelhex_readLine(line_buf, &extended_address, &container);
+        free(line_buf);
+
+        if (!ok) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        if (container != NULL) {
+            container->prev = prev_container;
+            if (prev_container != NULL) {
+                prev_container->next = container;
+            } else {
+                first_container = container;
+            }
+            prev_container = container;
+        }
+        p = line_end;
+    }
+
+    return first_container;
+}
+
+static wss_error_code_t wss_linloader_handler(const char* function, const cJSON * const params, cJSON * result) {
+    wss_error_code_t retval = WSS_ERR_COMMAND_UNKNOWN;
+
+    ESP_LOGI(TAG, "LIN bootloader task received: %s", function);
+
+    (void)busmngr_ReleaseInterface(USER_WIFI, MODE_APPLICATION);
+
+    if (busmngr_ClaimInterface(USER_WIFI, MODE_BOOTLOADER_LIN) == ESP_OK) {
+        cJSON *hexfile_json = cJSON_GetObjectItem(params, "hexfile");
+        cJSON *loader_json = cJSON_GetObjectItem(params, "loader");
+        cJSON *memory_json = cJSON_GetObjectItem(params, "memory");
+        cJSON *platform_json = cJSON_GetObjectItem(params, "platform");
+        cJSON *nad_json = cJSON_GetObjectItem(params, "nad");
+        cJSON *linbaud_json = cJSON_GetObjectItem(params, "linbaud");
+        cJSON *fastbaud_json = cJSON_GetObjectItem(params, "fastbaud");
+        cJSON *nofast_json = cJSON_GetObjectItem(params, "nofast");
+        cJSON *flashkeys_json = cJSON_GetObjectItem(params, "flashkeys");
+
+        const char *hexfile = cJSON_GetStringValue(hexfile_json);
+        const char *loaderfile = cJSON_GetStringValue(loader_json);
+        const char *memory_str = cJSON_GetStringValue(memory_json);
+        const char *platform_str = cJSON_GetStringValue(platform_json);
+
+        if ((memory_str != NULL) && (hexfile != NULL)) {
+            uint8_t nad = 0x7Fu;
+            if ((nad_json != NULL) && cJSON_IsNumber(nad_json)) {
+                nad = (uint8_t)cJSON_GetNumberValue(nad_json);
+            }
+            uint16_t lin_baudrate = 19200u;
+            if ((linbaud_json != NULL) && cJSON_IsNumber(linbaud_json)) {
+                lin_baudrate = (uint16_t)cJSON_GetNumberValue(linbaud_json);
+            }
+            uint32_t fast_baudrate = 115200u;
+            if ((fastbaud_json != NULL) && cJSON_IsNumber(fastbaud_json)) {
+                fast_baudrate = (uint32_t)cJSON_GetNumberValue(fastbaud_json);
+            }
+            bool fast_protocol = true;
+            if (nofast_json != NULL) {
+                fast_protocol = !cJSON_IsTrue(nofast_json);
+            }
+
+            mlxldr_platform_t platform = MLXLDR_PLTF_AUTO;
+            if (platform_str != NULL) {
+                if (strcasecmp(platform_str, "mulan2") == 0) {
+                    platform = MLXLDR_PLTF_MULAN2;
+                } else if (strcasecmp(platform_str, "mulan3") == 0) {
+                    platform = MLXLDR_PLTF_MULAN3;
+                } else if (strcasecmp(platform_str, "camcu") == 0) {
+                    platform = MLXLDR_PLTF_CAMCU;
+                } else if (strcasecmp(platform_str, "mlx812xy") == 0) {
+                    platform = MLXLDR_PLTF_812XY;
+                }
+            }
+
+            uint16_t flash_keys[4] = { 0 };
+            size_t key_len = 0u;
+            if ((flashkeys_json != NULL) && cJSON_IsArray(flashkeys_json) &&
+                (cJSON_GetArraySize(flashkeys_json) == 4)) {
+                bool has_key = false;
+                for (int i = 0; i < 4; i++) {
+                    flash_keys[i] = (uint16_t)cJSON_GetArrayItem(flashkeys_json, i)->valueint;
+                    if (flash_keys[i] != 0u) {
+                        has_key = true;
+                    }
+                }
+                if (has_key) {
+                    key_len = sizeof(flash_keys);
+                }
+            }
+
+            mlxldr_memory_t memory = MLXLDR_MEM_INVALID;
+            if (strcasecmp(memory_str, "flash") == 0) {
+                memory = MLXLDR_MEM_FLASH;
+            } else if ((strcasecmp(memory_str, "nvram") == 0) || (strcasecmp(memory_str, "eeprom") == 0)) {
+                memory = MLXLDR_MEM_NVRAM;
+            }
+
+            mlxldr_action_t action = MLXLDR_ACT_INVALID;
+            if (strcasecmp(function, "program") == 0) {
+                action = MLXLDR_ACT_PROGRAM;
+            } else if (strcasecmp(function, "verify") == 0) {
+                action = MLXLDR_ACT_VERIFY_CRC;
+            } else if (strcasecmp(function, "verify_full") == 0) {
+                action = MLXLDR_ACT_VERIFY;
+            }
+
+            ihexContainer_t * iHex = wss_parse_hex_strict(hexfile);
+            ihexContainer_t * ldrHex = NULL;
+            bool ldr_valid = true;
+            if ((loaderfile != NULL) && (strlen(loaderfile) > 0u)) {
+                ldrHex = wss_parse_hex_strict(loaderfile);
+                if (ldrHex == NULL) {
+                    ldr_valid = false;
+                }
+            }
+            int ldrstat = ERR_BTL_FILE_NOT_LOADED;
+            if ((iHex != NULL) && ldr_valid) {
+                ldrstat = mlxldr_doAction(nad,
+                                          lin_baudrate,
+                                          fast_protocol,
+                                          fast_baudrate,
+                                          (const uint8_t *)flash_keys,
+                                          key_len,
+                                          platform,
+                                          memory,
+                                          action,
+                                          iHex,
+                                          ldrHex);
+            }
+            if (ldrHex != NULL) {
+                intelhex_free(ldrHex);
+            }
+            if (iHex != NULL) {
+                intelhex_free(iHex);
+            }
+
+            if (ldrstat >= 0) {
+                retval = WSS_ERR_NONE;
+            } else {
+                cJSON_AddStringToObject(result, "message", mlxldr_err_to_string(ldrstat));
+                retval = WSS_ERR_ALREADY_SET;
+            }
+        } else {
+            cJSON_AddStringToObject(result, "message", "Corrupted request");
+            retval = WSS_ERR_ALREADY_SET;
+        }
+    } else {
+        cJSON_AddStringToObject(result, "message", mlxerr_ErrorCodeToName(MLX_FAIL_INTERFACE_NOT_FREE));
+        retval = WSS_ERR_ALREADY_SET;
+    }
+
+    (void)busmngr_ReleaseInterface(USER_WIFI, MODE_BOOTLOADER_LIN);
+
+    return retval;
+}
+
 static wss_error_code_t wss_power_out_handler(const char* function, const cJSON * const params, cJSON * result) {
     wss_error_code_t retval = WSS_ERR_COMMAND_UNKNOWN;
 
@@ -374,6 +605,8 @@ static esp_err_t wss_message_handler(const cJSON * const input, cJSON * output) 
                 wss_err = wss_lin_handler(command->valuestring, params, result);
             } else if (strcasecmp(endpoint->valuestring, "bootloader") == 0) {
                 wss_err = wss_btl_handler(command->valuestring, params, result);
+            } else if (strcasecmp(endpoint->valuestring, "linloader") == 0) {
+                wss_err = wss_linloader_handler(command->valuestring, params, result);
             } else if (strcasecmp(endpoint->valuestring, "power_out") == 0) {
                 wss_err = wss_power_out_handler(command->valuestring, params, result);
             }

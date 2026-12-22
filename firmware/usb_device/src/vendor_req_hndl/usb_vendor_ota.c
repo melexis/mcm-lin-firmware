@@ -100,7 +100,10 @@ bool vendor_handle_class_control_request_ota_transfer(uint8_t rhport,
                 ESP_LOGI(TAG, "do ota transfer");
                 if (otasupport_Start() == ESP_OK) {
                     ota_transfer_mode = true;
-                    (void)usb_vendor_bulk_start_raw(usb_vendor_bulk_ota_task_handler);
+                    if (usb_vendor_bulk_start_raw(usb_vendor_bulk_ota_task_handler) != ESP_OK) {
+                        ota_transfer_mode = false;
+                        return false;
+                    }
                     return tud_control_status(rhport, request);
                 }
             } else {

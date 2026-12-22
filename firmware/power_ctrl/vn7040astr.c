@@ -123,3 +123,27 @@ void ppmbtl_chipPower(bool enable) {
 bool ppmbtl_chipPowered(void) {
     return powerctrl_slaveEnabled();
 }
+
+int32_t ppmbtl_getVSupply(void) {
+    return powerctrl_getSupplyVoltage();
+}
+
+int32_t ppmbtl_getVChip(void) {
+    return powerctrl_getBusVoltage();
+}
+
+void mlxldr_chipPower(bool enable) {
+    if (enable) {
+        powerctrl_slaveEnable();
+    } else {
+        powerctrl_slaveDisable();
+    }
+}
+
+bool mlxldr_chipPowered(void) {
+    return powerctrl_slaveEnabled();
+}
+
+int32_t mlxldr_getVSupply(void) {
+    return powerctrl_getSupplyVoltage();
+}

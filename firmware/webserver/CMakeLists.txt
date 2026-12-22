@@ -16,6 +16,7 @@ idf_component_register(
              json
              lin_master
              mlx_err
+             mlx_loader
              networking
              power_ctrl
              ppm_bootloader

@@ -37,6 +37,7 @@
 #include "lin_master.h"
 #include "ota_support.h"
 #include "ppm_bootloader.h"
+#include "mlx_loader.h"
 #include "power_ctrl.h"
 #include "usb_device.h"
 #include "webserver.h"
@@ -68,6 +69,8 @@ void app_main(void) {
     linmaster_init();
 
     ppmbtl_init();
+
+    mlxldr_init();
 
     (void)otasupport_ImageBootSuccess();
 

@@ -31,10 +31,12 @@
 
 #include "freertos/FreeRTOS.h"
 #include "freertos/ringbuf.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "tinyusb.h"
 
 #include "sdkconfig.h"
+#include "bus_manager.h"
 #include "mlx_crc.h"
 #include "mlx_err.h"
 
@@ -46,8 +48,14 @@ RingbufHandle_t bulk_rx_buf_handle;
 RingbufHandle_t bulk_tx_buf_handle;
 
 static TaskHandle_t taskHandle;
-static bulk_task_handle_t bulk_task_handle = NULL;
-static mlx_command_handle_t command_handle = NULL;
+static SemaphoreHandle_t bulk_idle_sem = NULL;
+static portMUX_TYPE bulk_spinlock = portMUX_INITIALIZER_UNLOCKED;
+static volatile bulk_task_handle_t bulk_task_handle = NULL;
+static volatile mlx_command_handle_t command_handle = NULL;
+static volatile uint32_t bulk_session_gen = 0u;
+static volatile bool bulk_in_callback = false;
+static volatile bool bulk_stop_pending = false;
+static volatile bool bulk_release_claims_pending = false;
 
 #define USB_PACKET_HEADER 0xAA55AA55
 typedef struct bulk_msg_header_s {
@@ -77,17 +85,13 @@ static int32_t usb_vendor_bulk_command_handler(char *buffer, int32_t buffer_wr_p
 
 static void usb_vendor_bulk_flush_buffers(void) {
     size_t item_size;
-    char *item = (char *)xRingbufferReceive(bulk_tx_buf_handle,
-                                            &item_size,
-                                            0);
-    if (item != NULL) {
+    char *item;
+
+    while ((item = (char *)xRingbufferReceive(bulk_tx_buf_handle, &item_size, 0)) != NULL) {
         vRingbufferReturnItem(bulk_tx_buf_handle, (void *)item);
     }
 
-    item = (char *)xRingbufferReceive(bulk_rx_buf_handle,
-                                      &item_size,
-                                      0);
-    if (item != NULL) {
+    while ((item = (char *)xRingbufferReceive(bulk_rx_buf_handle, &item_size, 0)) != NULL) {
         vRingbufferReturnItem(bulk_rx_buf_handle, (void *)item);
     }
 }
@@ -96,16 +100,76 @@ static void usb_vendor_bulk_task(void *arg) {
     (void)arg;
     char *buffer = (char*) malloc(BULK_TASK_BUFFER_LEN);
     int32_t buffer_wr_ptr = 0;
+    uint32_t prev_session_gen = 0u;
 
     while (1) {
-        if (bulk_task_handle != NULL) {
-            buffer_wr_ptr = bulk_task_handle(buffer, buffer_wr_ptr);
-            if (buffer_wr_ptr < 0) {
-                bulk_task_handle = NULL;
+        bool do_release = false;
+        bulk_task_handle_t cur_handle = NULL;
+        uint32_t cur_gen = 0u;
+
+        portENTER_CRITICAL(&bulk_spinlock);
+        if (bulk_stop_pending) {
+            bulk_task_handle = NULL;
+            command_handle = NULL;
+            bulk_stop_pending = false;
+        }
+        if (bulk_release_claims_pending) {
+            bulk_release_claims_pending = false;
+            do_release = true;
+        }
+        cur_handle = bulk_task_handle;
+        cur_gen = bulk_session_gen;
+        if (cur_handle != NULL) {
+            bulk_in_callback = true;
+        }
+        portEXIT_CRITICAL(&bulk_spinlock);
+
+        if (do_release) {
+            (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
+            (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
+            (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+        }
+
+        if (cur_handle != NULL) {
+            if (cur_gen != prev_session_gen) {
+                buffer_wr_ptr = 0;
+                prev_session_gen = cur_gen;
+            }
+            buffer_wr_ptr = cur_handle(buffer, buffer_wr_ptr);
+
+            bool post_release = false;
+            bool give_idle = false;
+            portENTER_CRITICAL(&bulk_spinlock);
+            bulk_in_callback = false;
+            if (bulk_release_claims_pending) {
+                bulk_release_claims_pending = false;
+                post_release = true;
+            }
+            if ((buffer_wr_ptr < 0) || (bulk_session_gen != cur_gen) || bulk_stop_pending) {
+                if ((bulk_session_gen == cur_gen) && (bulk_task_handle == cur_handle)) {
+                    bulk_task_handle = NULL;
+                }
+                if (bulk_stop_pending) {
+                    bulk_stop_pending = false;
+                    give_idle = true;
+                }
+                prev_session_gen = 0u;
+                buffer_wr_ptr = 0;
+            }
+            portEXIT_CRITICAL(&bulk_spinlock);
+
+            if (post_release) {
+                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER);
+                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_BOOTLOADER_LIN);
+                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+            }
+            if (give_idle && (bulk_idle_sem != NULL)) {
+                (void)xSemaphoreGive(bulk_idle_sem);
             }
         } else {
-            vTaskSuspend(NULL);
+            prev_session_gen = 0u;
             buffer_wr_ptr = 0;
+            (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         }
     }
 
@@ -171,7 +235,7 @@ static int32_t usb_vendor_bulk_command_handler(char *buffer, int32_t buffer_wr_p
         }
 
         if (buffer_rd_ptr != 0) {
-            memcpy(&buffer[0], &buffer[buffer_rd_ptr], buffer_wr_ptr - buffer_rd_ptr);
+            memmove(&buffer[0], &buffer[buffer_rd_ptr], buffer_wr_ptr - buffer_rd_ptr);
             buffer_wr_ptr -= buffer_rd_ptr;
         }
     }
@@ -182,6 +246,11 @@ static int32_t usb_vendor_bulk_command_handler(char *buffer, int32_t buffer_wr_p
 esp_err_t usb_vendor_bulk_init(void) {
     bulk_task_handle = NULL;
 
+    bulk_idle_sem = xSemaphoreCreateBinary();
+    if (bulk_idle_sem == NULL) {
+        return ESP_FAIL;
+    }
+
     bulk_rx_buf_handle = xRingbufferCreate(BULK_TASK_BUFFER_LEN, RINGBUF_TYPE_BYTEBUF);
     if (bulk_rx_buf_handle == NULL) {
         return ESP_FAIL;
@@ -191,38 +260,80 @@ esp_err_t usb_vendor_bulk_init(void) {
         return ESP_FAIL;
     }
 
-    xTaskCreate(usb_vendor_bulk_task, "usb_vendor_bulk_task", 2048 * 2, NULL, configMAX_PRIORITIES - 2, &taskHandle);
+    xTaskCreatePinnedToCore(usb_vendor_bulk_task,
+                            "usb_vendor_bulk_task",
+                            2048 * 4,
+                            NULL,
+                            configMAX_PRIORITIES - 2,
+                            &taskHandle,
+                            0);
     return ESP_OK;
 }
 
 esp_err_t usb_vendor_bulk_start_raw(bulk_task_handle_t handle) {
-    esp_err_t retval = ESP_FAIL;
-
-    if (bulk_task_handle == NULL) {
-        usb_vendor_bulk_flush_buffers();
-        bulk_task_handle = handle;
-        vTaskResume(taskHandle);
-        retval = ESP_OK;
+    bool wait_idle = false;
+    if (bulk_idle_sem != NULL) {
+        (void)xSemaphoreTake(bulk_idle_sem, 0);
     }
 
-    return retval;
+    portENTER_CRITICAL(&bulk_spinlock);
+    bulk_task_handle = NULL;
+    if (bulk_in_callback) {
+        bulk_stop_pending = true;
+        wait_idle = true;
+    } else {
+        bulk_stop_pending = false;
+    }
+    portEXIT_CRITICAL(&bulk_spinlock);
+
+    if (wait_idle) {
+        if ((bulk_idle_sem == NULL) ||
+            (xSemaphoreTake(bulk_idle_sem, pdMS_TO_TICKS(100)) != pdTRUE)) {
+            return ESP_ERR_TIMEOUT;
+        }
+    }
+
+    usb_vendor_bulk_flush_buffers();
+
+    portENTER_CRITICAL(&bulk_spinlock);
+    bulk_stop_pending = false;
+    bulk_session_gen++;
+    if (bulk_session_gen == 0u) {
+        bulk_session_gen = 1u;
+    }
+    bulk_task_handle = handle;
+    portEXIT_CRITICAL(&bulk_spinlock);
+
+    (void)xTaskNotifyGive(taskHandle);
+    return ESP_OK;
 }
 
 esp_err_t usb_vendor_bulk_start_command(mlx_command_handle_t handle) {
-    esp_err_t retval = ESP_FAIL;
-
-    if (bulk_task_handle == NULL) {
+    esp_err_t ret = usb_vendor_bulk_start_raw(usb_vendor_bulk_command_handler);
+    if (ret == ESP_OK) {
         command_handle = handle;
-        retval = usb_vendor_bulk_start_raw(usb_vendor_bulk_command_handler);
     }
-
-    return retval;
+    return ret;
 }
 
 esp_err_t usb_vendor_bulk_stop(void) {
+    portENTER_CRITICAL(&bulk_spinlock);
     bulk_task_handle = NULL;
     command_handle = NULL;
+    if (bulk_in_callback) {
+        bulk_stop_pending = true;
+        bulk_release_claims_pending = true;
+    }
+    portEXIT_CRITICAL(&bulk_spinlock);
     return ESP_OK;
+}
+
+bool usb_vendor_bulk_is_busy(void) {
+    bool busy;
+    portENTER_CRITICAL(&bulk_spinlock);
+    busy = bulk_in_callback;
+    portEXIT_CRITICAL(&bulk_spinlock);
+    return busy;
 }
 
 void usb_vendor_bulk_write_raw(const char *buffer, uint32_t length) {
@@ -246,24 +357,29 @@ bool usb_vendor_bulk_write_response(uint16_t command, const uint8_t * data, uint
         messheader->length = messlen;
         messheader->command = command;
         messheader->reserved = 0u;
-        memcpy(&message[sizeof(bulk_msg_header_t)], data, datalen);
+        if ((data != NULL) && (datalen > 0u)) {
+            memcpy(&message[sizeof(bulk_msg_header_t)], data, datalen);
+        }
         *((uint16_t*)&message[messlen - 2u]) = crc_calc16bitCrc(message, messlen - 2u, 0x1D0Fu);
         usb_vendor_bulk_write_raw((const char*)message, messlen);
+        free(message);
         retval = true;
     }
     return retval;
 }
 
 bool usb_vendor_bulk_write_error(uint16_t command, int error, const char *error_msg) {
+    bool retval = false;
     uint16_t datalen = 2u + 2u + strlen(error_msg);
     uint8_t *data = calloc(datalen, sizeof(uint8_t));
     if (data != NULL) {
         *(uint16_t*)(&data[0]) = command;
         *(uint16_t*)(&data[2]) = error;
         memcpy(&data[4], error_msg, strlen(error_msg));
-        return usb_vendor_bulk_write_response(MCM_BULK_MSG_ERROR_REPORT, (const uint8_t*)data, datalen);
+        retval = usb_vendor_bulk_write_response(MCM_BULK_MSG_ERROR_REPORT, (const uint8_t*)data, datalen);
+        free(data);
     }
-    return false;
+    return retval;
 }
 
 void tud_vendor_rx_cb(uint8_t itf, uint8_t const* buffer, uint16_t bufsize) {

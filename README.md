@@ -8,17 +8,17 @@ This project holds the frontend and firmware implementations for the Melexis Com
 
 ### Build Frontend
 
-Read relevant [documentation](frontend\README.md)
+Read relevant [documentation](frontend/README.md)
 
 ### Build Firmware
 
-Read relevant [documentation](firmware\README.md)
+Read relevant [documentation](firmware/README.md)
 
 ### Install Udev Rules
 
 ```
 $ sudo apt install libusb-1.0-0-dev
-$ python3 - m pip install pyusb
+$ python3 -m pip install pyusb
 $ sudo vi /lib/udev/rules.d/90-mcm-lin.rules
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="03e9", ATTRS{idProduct}=="6f09", GROUP="plugdev", MODE="660", ENV{MODALIAS}="ignore"
 ```
