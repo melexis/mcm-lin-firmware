@@ -192,7 +192,9 @@ bool vendor_handle_class_control_request_btl_lin(uint8_t rhport,
         if ((stage == CONTROL_STAGE_SETUP) && (request->wLength == 0)) {
             if (request->wValue == 1) {
                 ESP_LOGI(TAG, "request btl lin mode");
-                (void)usb_vendor_bulk_start_command(bulk_btl_lin_command_handler);
+                if (usb_vendor_bulk_start_command(bulk_btl_lin_command_handler) != ESP_OK) {
+                    return false;
+                }
                 return tud_control_xfer(rhport, request, NULL, 0);
             } else {
                 ESP_LOGI(TAG, "stop btl lin mode");

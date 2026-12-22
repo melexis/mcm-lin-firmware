@@ -341,6 +341,18 @@ static ihexContainer_t * wss_parse_hex_strict(const char * hex_str) {
             line_len--;
         }
 
+        if ((line_len < 11u) || (p[0] != ':')) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        for (size_t i = 1u; i < line_len; i++) {
+            char c = p[i];
+            if (!(((c >= '0') && (c <= '9')) || ((c >= 'A') && (c <= 'F')) || ((c >= 'a') && (c <= 'f')))) {
+                intelhex_free(first_container);
+                return NULL;
+            }
+        }
+
         char * line_buf = (char *)malloc(line_len + 1u);
         if (line_buf == NULL) {
             intelhex_free(first_container);

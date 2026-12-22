@@ -159,7 +159,10 @@ bool vendor_handle_class_control_request_hex_transfer(uint8_t rhport,
                 }
                 btl_ihex_prev_container = NULL;
                 btl_transfer_mode = true;
-                (void)usb_vendor_bulk_start_raw(usb_vendor_hex_transfer_handler);
+                if (usb_vendor_bulk_start_raw(usb_vendor_hex_transfer_handler) != ESP_OK) {
+                    btl_transfer_mode = false;
+                    return false;
+                }
             } else {
                 ESP_LOGI(TAG, "stop hex transfer");
                 btl_transfer_mode = false;

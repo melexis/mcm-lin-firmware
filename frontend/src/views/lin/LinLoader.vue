@@ -25,6 +25,7 @@ const isBusy = ref(false);
 
 const flashKeys = [0, 0, 0, 0];
 const flashKeyError = ref(false);
+const loaderFileError = ref(false);
 
 let master = null;
 
@@ -84,6 +85,7 @@ function onFileChange (type, e) {
       break;
     case 'loader':
       loaderFile.value = null;
+      loaderFileError.value = false;
       break;
   }
   if (!files.length) {
@@ -92,6 +94,9 @@ function onFileChange (type, e) {
 
   const file = files[0];
   if (file && !file.name.endsWith('.hex')) {
+    if (type === 'loader') {
+      loaderFileError.value = true;
+    }
     setErrorMessage('Only .hex files are supported');
     return;
   }
@@ -227,11 +232,13 @@ function computedLoaderEnabled () {
 }
 
 function computedFlashEnabled () {
-  return (flashFile.value !== null) && (!computedKeyEnabled() || !flashKeyError.value) && computedIdle();
+  return (flashFile.value !== null) && (!computedKeyEnabled() || !flashKeyError.value) &&
+         (!computedLoaderEnabled() || !loaderFileError.value) && computedIdle();
 }
 
 function computedNvramEnabled () {
-  return (nvramFile.value !== null) && (!computedKeyEnabled() || !flashKeyError.value) && computedIdle();
+  return (nvramFile.value !== null) && (!computedKeyEnabled() || !flashKeyError.value) &&
+         (!computedLoaderEnabled() || !loaderFileError.value) && computedIdle();
 }
 </script>
 
