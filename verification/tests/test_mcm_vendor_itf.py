@@ -88,3 +88,18 @@ def test_lin_s2m_frame_sending(use_mcm_usb):
     mcm.get_device("lin0").handle_message_on_bus(txframe)
     mcm.get_device("lin0").handle_message_on_bus(rxframe)
     mcm.get_device("lin0").teardown()
+
+
+@pytest.mark.webusb
+def test_hex_to_lin_mode_switch_without_retries(use_mcm_usb, serial_number, tmp_path):
+    """Test repeated HEX-to-LIN bulk mode switches without host retries."""
+    mcm = use_mcm_usb(serial_number)
+    btl = mcm.get_device("lin_bootloader0")
+    hex_file = tmp_path / "test_app.hex"
+    hex_file.write_text(":020000040000FA\n:0400000001020304F2\n:00000001FF\n", encoding="utf-8")
+
+    for _ in range(10):
+        btl._transfer_hex_file(hex_file, slot=1)
+        info = btl.project_info()
+        assert len(info) == 2, f"Expected 2 words of project info, got {info}"
+
