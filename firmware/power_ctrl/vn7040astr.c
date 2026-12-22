@@ -91,8 +91,8 @@ bool powerctrl_slaveEnabled(void) {
 /** Total MultiSense sense resistance to GND [Ohm] */
 #define VN7040_RSENSE_OHM (VN7040_SENSE_R_TOP_OHM + VN7040_SENSE_R_BOT_OHM)
 
-/** VN7040ASTR current sense ratio K = Iout / Isense */
-#define VN7040_K_RATIO 590
+/** VN7040ASTR nominal current sense ratio K = Iout / Isense (datasheet Table 9, K1 = 1400) */
+#define VN7040_K_RATIO 1400
 
 int32_t powerctrl_getOutputCurrent(void) {
     int32_t current = -1;

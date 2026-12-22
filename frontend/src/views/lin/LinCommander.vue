@@ -1,5 +1,5 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import { EthMcm } from '../../js/ethMcm.js';
 import { lIfcWakeUp, lS2m, lM2s } from '../../js/linComm.js';
 import { LinScript, frameTypeWakeUp, frameTypeS2M, frameTypeM2S } from '../../js/linScript.js';
@@ -18,7 +18,7 @@ const scheduleRunning = ref(false);
 const delayTime = ref(50);
 
 let linScript = null;
-const master = ref(null);
+const master = shallowRef(null);
 let connectPromise = null;
 let isDisposed = false;
 let schedulePosition = 0;
