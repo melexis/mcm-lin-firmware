@@ -168,8 +168,8 @@ static void usb_vendor_bulk_task(void *arg) {
             }
         } else {
             prev_session_gen = 0u;
-            vTaskSuspend(NULL);
             buffer_wr_ptr = 0;
+            (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         }
     }
 
@@ -304,7 +304,7 @@ esp_err_t usb_vendor_bulk_start_raw(bulk_task_handle_t handle) {
     bulk_task_handle = handle;
     portEXIT_CRITICAL(&bulk_spinlock);
 
-    vTaskResume(taskHandle);
+    (void)xTaskNotifyGive(taskHandle);
     return ESP_OK;
 }
 

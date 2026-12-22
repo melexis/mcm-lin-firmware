@@ -315,6 +315,19 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
     return retval;
 }
 
+static int wss_hex_nibble(char c) {
+    if ((c >= '0') && (c <= '9')) {
+        return c - '0';
+    }
+    if ((c >= 'A') && (c <= 'F')) {
+        return c - 'A' + 10;
+    }
+    if ((c >= 'a') && (c <= 'f')) {
+        return c - 'a' + 10;
+    }
+    return -1;
+}
+
 static ihexContainer_t * wss_parse_hex_strict(const char * hex_str) {
     if ((hex_str == NULL) || (hex_str[0] == '\0')) {
         return NULL;
@@ -341,16 +354,28 @@ static ihexContainer_t * wss_parse_hex_strict(const char * hex_str) {
             line_len--;
         }
 
-        if ((line_len < 11u) || (p[0] != ':')) {
+        if ((line_len < 11u) || ((line_len % 2u) == 0u) || (p[0] != ':')) {
             intelhex_free(first_container);
             return NULL;
         }
         for (size_t i = 1u; i < line_len; i++) {
-            char c = p[i];
-            if (!(((c >= '0') && (c <= '9')) || ((c >= 'A') && (c <= 'F')) || ((c >= 'a') && (c <= 'f')))) {
+            if (wss_hex_nibble(p[i]) < 0) {
                 intelhex_free(first_container);
                 return NULL;
             }
+        }
+        uint8_t byte_count = (uint8_t)((wss_hex_nibble(p[1]) << 4) | wss_hex_nibble(p[2]));
+        uint8_t rec_type = (uint8_t)((wss_hex_nibble(p[7]) << 4) | wss_hex_nibble(p[8]));
+        if ((size_t)byte_count != (((line_len - 1u) / 2u) - 5u)) {
+            intelhex_free(first_container);
+            return NULL;
+        }
+        if ((rec_type > 5u) ||
+            ((rec_type == 1u) && (byte_count != 0u)) ||
+            (((rec_type == 2u) || (rec_type == 4u)) && (byte_count != 2u)) ||
+            (((rec_type == 3u) || (rec_type == 5u)) && (byte_count != 4u))) {
+            intelhex_free(first_container);
+            return NULL;
         }
 
         char * line_buf = (char *)malloc(line_len + 1u);
