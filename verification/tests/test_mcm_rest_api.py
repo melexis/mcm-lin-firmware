@@ -64,9 +64,9 @@ def test_read_system_wifi_configuration(hostname, serial_number):
 @pytest.mark.parametrize(
     "malformed_hex",
     [
-        ":01000100G0FE\n:00000001FF\n",
-        ":0100000401FA\n:00000001FF\n",
-        ":020000040000F9\n:00000001FF\n",
+        ":01000100G0FE\n:0400000001020304F2\n:00000001FF\n",
+        ":0100000401FA\n:0400000001020304F2\n:00000001FF\n",
+        ":020000040000F9\n:0400000001020304F2\n:00000001FF\n",
     ],
 )
 @pytest.mark.parametrize("target_image", ["hexfile", "loader"])
