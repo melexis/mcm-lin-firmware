@@ -82,14 +82,8 @@ bool powerctrl_slaveEnabled(void) {
     return gpio_get_level((gpio_num_t)CONFIG_SLAVE_POWER_CTRL) == 1u;
 }
 
-/** MultiSense upper series resistor [Ohm] */
-#define VN7040_SENSE_R_TOP_OHM 160
-
 /** MultiSense lower sense resistor to GND [Ohm] */
 #define VN7040_SENSE_R_BOT_OHM 430
-
-/** Total MultiSense sense resistance to GND [Ohm] */
-#define VN7040_RSENSE_OHM (VN7040_SENSE_R_TOP_OHM + VN7040_SENSE_R_BOT_OHM)
 
 /** VN7040ASTR nominal current sense ratio K = Iout / Isense (datasheet Table 9, K1 = 1400) */
 #define VN7040_K_RATIO 1400
@@ -99,8 +93,7 @@ int32_t powerctrl_getOutputCurrent(void) {
     int adc_raw;
     if (adc_oneshot_read(adc1_handle, ADC_CHANNEL_CUR_SENSE, &adc_raw) == ESP_OK) {
         int32_t vsense_mv = (adc_raw * 3100) / 4095;   /* TODO use eFuse calibrations */
-        vsense_mv = (int32_t)(((int64_t)vsense_mv * VN7040_RSENSE_OHM) / VN7040_SENSE_R_BOT_OHM);
-        current = (int32_t)(((int64_t)vsense_mv * VN7040_K_RATIO) / VN7040_RSENSE_OHM);
+        current = (int32_t)(((int64_t)vsense_mv * VN7040_K_RATIO) / VN7040_SENSE_R_BOT_OHM);
     }
     return current;
 }
