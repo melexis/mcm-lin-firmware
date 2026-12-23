@@ -105,3 +105,72 @@ def test_wss_linloader_rejects_malformed_hex(hostname, malformed_hex, target_ima
         assert resp["type"] == "error", f"Expected error response for {target_image}, got {resp}"
         assert "File not loaded" in resp["payload"]["message"]
 
+
+@pytest.mark.rest
+def test_wss_power_out_telemetry(hostname):
+    """Test that wss power_out control and status return switch state and telemetry."""
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+
+    with connect(f"wss://{hostname}/ws/v1", ssl=ctx) as ws:
+        try:
+            ws.send(
+                json.dumps(
+                    {
+                        "id": "pwr-on",
+                        "type": "command",
+                        "payload": {
+                            "endpoint": "power_out",
+                            "command": "control",
+                            "params": {"switch_enable": True},
+                        },
+                    }
+                )
+            )
+            resp = json.loads(ws.recv(timeout=5))
+            assert resp["type"] == "ack", f"Expected ack response, got {resp}"
+            payload = resp["payload"]
+            assert payload["switch_enabled"] is True
+            assert 11000 < payload["supply_voltage"] < 13000
+            assert 11000 < payload["bus_voltage"] < 13000
+            assert payload["slave_current"] >= 0
+
+            ws.send(
+                json.dumps(
+                    {
+                        "id": "pwr-status",
+                        "type": "command",
+                        "payload": {
+                            "endpoint": "power_out",
+                            "command": "status",
+                        },
+                    }
+                )
+            )
+            resp = json.loads(ws.recv(timeout=5))
+            assert resp["type"] == "ack", f"Expected ack response, got {resp}"
+            payload = resp["payload"]
+            assert payload["switch_enabled"] is True
+            assert 11000 < payload["supply_voltage"] < 13000
+            assert 11000 < payload["bus_voltage"] < 13000
+            assert payload["slave_current"] >= 0
+        finally:
+            ws.send(
+                json.dumps(
+                    {
+                        "id": "pwr-off",
+                        "type": "command",
+                        "payload": {
+                            "endpoint": "power_out",
+                            "command": "control",
+                            "params": {"switch_enable": False},
+                        },
+                    }
+                )
+            )
+            resp = json.loads(ws.recv(timeout=5))
+            assert resp["type"] == "ack", f"Expected ack response, got {resp}"
+            assert resp["payload"]["switch_enabled"] is False
+
+

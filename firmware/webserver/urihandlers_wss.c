@@ -563,8 +563,18 @@ static wss_error_code_t wss_power_out_handler(const char* function, const cJSON 
             retval = WSS_ERR_NONE;
         }
     } else if (strcasecmp(function, "status") == 0) {
-        cJSON *value_json = cJSON_CreateBool(powerctrl_slaveEnabled());
-        cJSON_AddItemToObject(result, "switch_enabled", value_json);
+        retval = WSS_ERR_NONE;
+    }
+
+    if (retval == WSS_ERR_NONE) {
+        cJSON *switch_json = cJSON_CreateBool(powerctrl_slaveEnabled());
+        cJSON_AddItemToObject(result, "switch_enabled", switch_json);
+        cJSON *vsup_json = cJSON_CreateNumber(powerctrl_getSupplyVoltage());
+        cJSON_AddItemToObject(result, "supply_voltage", vsup_json);
+        cJSON *vbus_json = cJSON_CreateNumber(powerctrl_getBusVoltage());
+        cJSON_AddItemToObject(result, "bus_voltage", vbus_json);
+        cJSON *curr_json = cJSON_CreateNumber(powerctrl_getOutputCurrent());
+        cJSON_AddItemToObject(result, "slave_current", curr_json);
         retval = WSS_ERR_NONE;
     }
 
