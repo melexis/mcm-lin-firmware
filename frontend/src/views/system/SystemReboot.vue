@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onBeforeUnmount } from 'vue';
 
 import { useRouter } from 'vue-router';
 import { systemReboot } from '../../js/restApi';
@@ -20,8 +20,13 @@ const timer = setInterval(function () {
     wait.value = '.';
   }
 }, 250);
+
 onMounted(function () {
   systemReboot();
+});
+
+onBeforeUnmount(function () {
+  clearInterval(timer);
 });
 </script>
 

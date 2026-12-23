@@ -116,14 +116,19 @@ static bool bulk_btl_command_handler(uint16_t command, const uint8_t * data, uin
             case PPM_READ_PROJECT_INFO:
                 if (datalen == 1u) {
                     uint16_t project_info = 0xFFFF;
-                    result = ppmbtl_readChipInfo(data[0] != 0, &project_info);
+                    ppm_err_t ppmstat = ppmbtl_readChipInfo(data[0] != 0, &project_info);
 
-                    if (result >= MLX_OK) {
+                    if (ppmstat >= PPM_OK) {
                         usb_vendor_bulk_write_response(command,
                                                        (uint8_t*)&project_info,
                                                        sizeof(uint16_t));
-                        handled = true;
+                    } else {
+                        usb_vendor_bulk_write_error(command,
+                                                    ppmstat,
+                                                    ppm_err_to_string(ppmstat));
                     }
+                    handled = true;
+                    result = MLX_OK;
                 } else {
                     result = MLX_FAIL_INV_DATA_LEN;
                 }

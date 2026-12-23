@@ -78,20 +78,15 @@ import { RouterLink } from 'vue-router';
           </li>
           <li class="nav-item dropdown active">
             <a
-              id="navbarDropdown0"
               class="nav-link dropdown-toggle"
               href="#"
               role="button"
               data-bs-toggle="dropdown"
-              aria-haspopup="true"
               aria-expanded="false"
             >
               System
             </a>
-            <div
-              class="dropdown-menu"
-              aria-labelledby="navbarDropdown"
-            >
+            <ul class="dropdown-menu">
               <li>
                 <router-link
                   class="dropdown-item"
@@ -118,7 +113,7 @@ import { RouterLink } from 'vue-router';
                   reboot
                 </router-link>
               </li>
-            </div>
+            </ul>
           </li>
         </ul>
       </div>
