@@ -63,6 +63,7 @@ jobs:
     - name: Build firmware
       shell: bash
       run: |
+        git config --global --add safe.directory "$GITHUB_WORKSPACE"
         cd firmware
         source $IDF_PATH/export.sh
         pip install -r www_bin/generate/py-requirements.txt
