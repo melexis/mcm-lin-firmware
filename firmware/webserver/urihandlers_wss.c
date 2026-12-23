@@ -721,10 +721,24 @@ static esp_err_t wss_handler(httpd_req_t *req) {
             client_info->message = buf;
             client_info->message_len = ws_pkt.len + 1;
         } else {
+            if ((client_info->message == NULL) || (client_info->message_len == 0)) {
+                free(buf);
+                return ESP_FAIL;
+            }
             /* extend buffered frame with extra content */
-            client_info->message = realloc(client_info->message,
-                                           client_info->message_len + ws_pkt.len);
-            memcpy(&client_info->message[client_info->message_len - 1], buf, ws_pkt.len + 1);
+            uint8_t *new_msg = realloc(client_info->message,
+                                       client_info->message_len + ws_pkt.len);
+            if (new_msg == NULL) {
+                free(client_info->message);
+                client_info->message = NULL;
+                client_info->message_len = 0;
+                free(buf);
+                return ESP_ERR_NO_MEM;
+            }
+            client_info->message = new_msg;
+            if (buf != NULL) {
+                memcpy(&client_info->message[client_info->message_len - 1], buf, ws_pkt.len + 1);
+            }
             client_info->message_len += ws_pkt.len;
             free(buf);
         }
