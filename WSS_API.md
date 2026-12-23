@@ -332,7 +332,17 @@ Request
 }
 ```
 
-Response
+Response (`m2s` = `true`)
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": { }
+}
+```
+
+Response (`m2s` = `false`)
 
 ```json
 {
@@ -422,7 +432,6 @@ Request
       "nad": <number>,
       "baudrate": <number>,
       "delay_seg": <number>,
-      "delay": <number>,
       "payload": <array of numbers>
     }
   }
