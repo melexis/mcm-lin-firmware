@@ -9,6 +9,7 @@ Melexis N.V. has provided this code according to LICENSE file attached to reposi
 import time
 import pytest
 from pylinframe import LinFrame
+from pymcmclient.exceptions import McmSocketException
 
 
 @pytest.mark.webusb
@@ -102,4 +103,35 @@ def test_hex_to_lin_mode_switch_without_retries(use_mcm_usb, serial_number, tmp_
         btl._transfer_hex_file(hex_file, slot=1)
         info = btl.project_info()
         assert len(info) == 2, f"Expected 2 words of project info, got {info}"
+
+
+@pytest.mark.webusb
+def test_ppm_hex_transfer_no_drain_race(use_mcm_usb, serial_number, tmp_path):
+    """Test small HEX transfers across the 25 ms ringbuffer timeout window.
+
+    Regression test for dual-core TOCTOU race where stopping HEX transfer right
+    after a 25 ms ringbuffer receive timeout caused OK to be sent before
+    draining the payload, leaving the parsed Intel HEX container NULL
+    ('hex file could not be read').
+    """
+    mcm = use_mcm_usb(serial_number)
+    ppm = mcm.get_device("ppm_bootloader0")
+    hex_content = ":020000040000FA\n:0408000001020304EA\n:00000001FF\n"
+    hex_file = tmp_path / "test_eeprom.hex"
+    hex_file.write_text(hex_content, encoding="utf-8")
+
+    for delay_ms in (0, 20, 23, 24, 25, 26, 27, 30):
+        ppm._hex_transfer_mode(True)
+        if delay_ms:
+            time.sleep(delay_ms / 1000.0)
+        ppm.get_hw_control("comm").send_bulk(bytearray(hex_content.encode("utf-8")))
+        ppm._hex_transfer_mode(False)
+        ppm._wait_bulk_feedback()
+
+    # Verify the last transferred container is actually parsed and used by PPM
+    # (dummy bytes are expected to fail verification, never 'hex file could not be read').
+    try:
+        ppm.verify_nvram_by_hex(hex_file)
+    except McmSocketException as exc:
+        assert "hex file could not be read" not in str(exc), f"HEX container was dropped: {exc}"
 

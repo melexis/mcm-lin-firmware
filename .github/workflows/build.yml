@@ -70,6 +70,7 @@ jobs:
         python www_bin/generate/generate.py ../frontend/dist/
         idf.py set-target esp32s3
         idf.py build
+        python -c "import sys; d=open('build/mcm-lin.bin','rb').read(256); v=d[0x30:0x50].split(b'\x00',1)[0].decode(); print('Embedded firmware version:', v); sys.exit(0 if v.startswith('v') else 1)"
     - name: Archive firmware binaries
       uses: actions/upload-artifact@v7
       with:
