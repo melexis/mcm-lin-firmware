@@ -132,7 +132,7 @@ void wifi_tick(void) {
     if ((discon_millis >= 0) && (esp_timer_get_time() - discon_millis > 30000000)) {
         /* 30sec have passed, lets try to reconnect */
         wifi_config_t wifi_config;
-        (void)esp_wifi_get_config(ESP_IF_WIFI_STA, &wifi_config);
+        (void)esp_wifi_get_config(WIFI_IF_STA, &wifi_config);
         ESP_LOGI(TAG, "Try reconnecting to AP with SSID: %s", wifi_config.sta.ssid);
         esp_wifi_connect();
         discon_millis = -1;
@@ -142,7 +142,7 @@ void wifi_tick(void) {
 
 esp_err_t wifi_set_ssid(const char * ssid, bool immediate) {
     wifi_config_t wifi_config;
-    esp_err_t err = esp_wifi_get_config(ESP_IF_WIFI_STA, &wifi_config);
+    esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &wifi_config);
 
     if (err == ESP_OK) {
         strncpy((char*)wifi_config.sta.ssid, ssid, sizeof(wifi_config.sta.ssid));
@@ -162,7 +162,7 @@ esp_err_t wifi_set_ssid(const char * ssid, bool immediate) {
 
 esp_err_t wifi_get_ssid(char * ssid, size_t ssid_len) {
     wifi_config_t wifi_config;
-    esp_err_t err = esp_wifi_get_config(ESP_IF_WIFI_STA, &wifi_config);
+    esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &wifi_config);
 
     if (err == ESP_OK) {
         size_t len = ssid_len;
@@ -177,7 +177,7 @@ esp_err_t wifi_get_ssid(char * ssid, size_t ssid_len) {
 
 esp_err_t wifi_set_password(const char * password, bool immediate) {
     wifi_config_t wifi_config;
-    esp_err_t err = esp_wifi_get_config(ESP_IF_WIFI_STA, &wifi_config);
+    esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &wifi_config);
 
     if (err == ESP_OK) {
         strncpy((char*)wifi_config.sta.password, password, sizeof(wifi_config.sta.password));
@@ -197,7 +197,7 @@ esp_err_t wifi_set_password(const char * password, bool immediate) {
 
 esp_err_t wifi_get_password(char * password, size_t password_len) {
     wifi_config_t wifi_config;
-    esp_err_t err = esp_wifi_get_config(ESP_IF_WIFI_STA, &wifi_config);
+    esp_err_t err = esp_wifi_get_config(WIFI_IF_STA, &wifi_config);
 
     if (err == ESP_OK) {
         size_t len = password_len;

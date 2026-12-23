@@ -449,7 +449,7 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
                 retval = WSS_ERR_ALREADY_SET;
             }
         } else {
-            const char *hexfile = cJSON_GetStringValue(cJSON_GetObjectItem(params, "hexfile"));
+            char *hexfile = cJSON_GetStringValue(cJSON_GetObjectItem(params, "hexfile"));
             const char *memory_str = cJSON_GetStringValue(cJSON_GetObjectItem(params, "memory"));
             cJSON *bitrate_json = cJSON_GetObjectItem(params, "bitrate");
             cJSON *project_json = cJSON_GetObjectItem(params, "project");

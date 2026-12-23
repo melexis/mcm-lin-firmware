@@ -24,6 +24,9 @@
 
 #include <stdint.h>
 
+#include "esp_err.h"
+#include "tinyusb.h"
+
 enum {
     ITF_NUM_CDC,
     ITF_NUM_CDC_DATA,
@@ -43,6 +46,6 @@ enum {
 
 extern uint8_t const ms_os_20_descriptor[];
 
-esp_err_t usbdesc_install_driver(void);
+esp_err_t usbdesc_install_driver(tinyusb_event_cb_t event_cb);
 
 #endif  /* USB_DESCRIPTORS_H_ */

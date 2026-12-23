@@ -13,7 +13,7 @@ idf_component_register(
              esp_http_server
              esp_https_server
              esp_timer
-             json
+             cjson
              lin_master
              mlx_err
              mlx_loader
