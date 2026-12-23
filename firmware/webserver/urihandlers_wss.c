@@ -635,18 +635,21 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
         const char *platform_str = cJSON_GetStringValue(platform_json);
 
         if ((memory_str != NULL) && (hexfile != NULL)) {
-            uint8_t nad = 0x7Fu;
-            if ((nad_json != NULL) && cJSON_IsNumber(nad_json)) {
-                nad = (uint8_t)cJSON_GetNumberValue(nad_json);
-            }
-            uint16_t lin_baudrate = 19200u;
-            if ((linbaud_json != NULL) && cJSON_IsNumber(linbaud_json)) {
-                lin_baudrate = (uint16_t)cJSON_GetNumberValue(linbaud_json);
-            }
+            uint32_t nad_u32 = 0x7Fu;
+            uint32_t lin_baudrate_u32 = 19200u;
             uint32_t fast_baudrate = 115200u;
-            if ((fastbaud_json != NULL) && cJSON_IsNumber(fastbaud_json)) {
-                fast_baudrate = (uint32_t)cJSON_GetNumberValue(fastbaud_json);
+            bool params_valid = true;
+            if (nad_json != NULL) {
+                params_valid = params_valid && wss_json_get_u32_range(nad_json, 0u, 255u, &nad_u32);
             }
+            if (linbaud_json != NULL) {
+                params_valid = params_valid && wss_json_get_u32_range(linbaud_json, 1u, 20000u, &lin_baudrate_u32);
+            }
+            if (fastbaud_json != NULL) {
+                params_valid = params_valid && wss_json_get_u32_range(fastbaud_json, 1u, 250000u, &fast_baudrate);
+            }
+            uint8_t nad = (uint8_t)nad_u32;
+            uint16_t lin_baudrate = (uint16_t)lin_baudrate_u32;
             bool fast_protocol = true;
             if (nofast_json != NULL) {
                 fast_protocol = !cJSON_IsTrue(nofast_json);
@@ -671,7 +674,12 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
                 (cJSON_GetArraySize(flashkeys_json) == 4)) {
                 bool has_key = false;
                 for (int i = 0; i < 4; i++) {
-                    flash_keys[i] = (uint16_t)cJSON_GetArrayItem(flashkeys_json, i)->valueint;
+                    uint32_t key_val = 0u;
+                    if (!wss_json_get_u32_range(cJSON_GetArrayItem(flashkeys_json, i), 0u, 0xFFFFu, &key_val)) {
+                        params_valid = false;
+                        break;
+                    }
+                    flash_keys[i] = (uint16_t)key_val;
                     if (flash_keys[i] != 0u) {
                         has_key = true;
                     }
@@ -679,6 +687,12 @@ static wss_error_code_t wss_linloader_handler(const char* function, const cJSON 
                 if (has_key) {
                     key_len = sizeof(flash_keys);
                 }
+            }
+
+            if (!params_valid) {
+                cJSON_AddStringToObject(result, "message", "Corrupted request");
+                (void)busmngr_ReleaseInterface(USER_WIFI, MODE_BOOTLOADER_LIN);
+                return WSS_ERR_ALREADY_SET;
             }
 
             mlxldr_memory_t memory = MLXLDR_MEM_INVALID;

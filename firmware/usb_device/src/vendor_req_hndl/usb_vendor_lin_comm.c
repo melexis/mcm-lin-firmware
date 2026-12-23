@@ -49,6 +49,11 @@ static const char *TAG = "usb-vendor-lin";
 
 #define LIN_TL_MAX_DELAY_SEG_MS 50u
 
+static portMUX_TYPE lin_comm_spinlock = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool lin_mode_enabled = false;
+static volatile bool lin_in_command = false;
+static volatile bool lin_stop_pending = false;
+
 typedef enum vendor_request_lin_comm_e {
     /* (MCM_VENDOR_REQUEST_LIN_COMM << 8) + [0x00..0xFF] */
     MCM_LIN_COMM_SEND_WAKEUP = 0x2200,
@@ -77,6 +82,21 @@ typedef struct bulk_lin_tl_header_s {
 
 static bool bulk_lin_command_handler(uint16_t command, const uint8_t * data, uint16_t datalen) {
     bool handled = false;
+    bool active = false;
+
+    portENTER_CRITICAL(&lin_comm_spinlock);
+    if (lin_mode_enabled && !lin_stop_pending) {
+        lin_in_command = true;
+        active = true;
+    }
+    portEXIT_CRITICAL(&lin_comm_spinlock);
+
+    if (!active) {
+        usb_vendor_bulk_write_error(command,
+                                    MLX_FAIL_INTERFACE_NOT_FREE,
+                                    mlxerr_ErrorCodeToName(MLX_FAIL_INTERFACE_NOT_FREE));
+        return true;
+    }
 
     switch ((vendor_request_lin_comm_t)command) {
         case MCM_LIN_COMM_SEND_WAKEUP:
@@ -237,7 +257,13 @@ static bool bulk_lin_command_handler(uint16_t command, const uint8_t * data, uin
                                                       hdr->baudrate,
                                                       hdr->delay_seg);
                     if (error == LIN_OK) {
-                        if (busmngr_CheckClaim(USER_USB_VENDOR, MODE_APPLICATION) &&
+                        bool can_receive = false;
+                        portENTER_CRITICAL(&lin_comm_spinlock);
+                        can_receive = lin_mode_enabled && !lin_stop_pending;
+                        portEXIT_CRITICAL(&lin_comm_spinlock);
+
+                        if (can_receive &&
+                            busmngr_CheckClaim(USER_USB_VENDOR, MODE_APPLICATION) &&
                             powerctrl_slaveEnabled()) {
                             uint8_t rx_nad = hdr->nad;
                             uint8_t *rx_data = NULL;
@@ -279,6 +305,20 @@ static bool bulk_lin_command_handler(uint16_t command, const uint8_t * data, uin
             break;
     }
 
+    bool do_cleanup = false;
+    portENTER_CRITICAL(&lin_comm_spinlock);
+    lin_in_command = false;
+    if (lin_stop_pending) {
+        lin_stop_pending = false;
+        do_cleanup = true;
+    }
+    portEXIT_CRITICAL(&lin_comm_spinlock);
+
+    if (do_cleanup) {
+        (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+        powerctrl_slaveDisable();
+    }
+
     return handled;
 }
 
@@ -301,12 +341,28 @@ bool vendor_handle_class_control_request_lin_comm(uint8_t rhport,
                     return false;
                 }
                 powerctrl_slaveEnable();
+                portENTER_CRITICAL(&lin_comm_spinlock);
+                lin_mode_enabled = true;
+                lin_stop_pending = false;
+                portEXIT_CRITICAL(&lin_comm_spinlock);
                 return tud_control_xfer(rhport, request, NULL, 0);
             } else {
                 ESP_LOGI(TAG, "disable lin mode");
+                bool release_now = false;
+                portENTER_CRITICAL(&lin_comm_spinlock);
+                lin_mode_enabled = false;
+                if (lin_in_command) {
+                    lin_stop_pending = true;
+                } else {
+                    lin_stop_pending = false;
+                    release_now = true;
+                }
+                portEXIT_CRITICAL(&lin_comm_spinlock);
                 (void)usb_vendor_bulk_stop();
-                (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
-                powerctrl_slaveDisable();
+                if (release_now) {
+                    (void)busmngr_ReleaseInterface(USER_USB_VENDOR, MODE_APPLICATION);
+                    powerctrl_slaveDisable();
+                }
                 return tud_control_status(rhport, request);
             }
         }
