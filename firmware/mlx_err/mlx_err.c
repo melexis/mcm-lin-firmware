@@ -55,5 +55,5 @@ const char *mlxerr_ErrorCodeToName(mlx_err_t code) {
         }
     }
 
-    return NULL;
+    return "unknown error";
 }
