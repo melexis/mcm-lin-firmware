@@ -41,43 +41,38 @@ static void usbdevice_release_claims(void) {
 }
 
 
+static void usbdevice_event_cb(tinyusb_event_t *event, void *arg) {
+    (void)arg;
+    switch (event->id) {
+        case TINYUSB_EVENT_ATTACHED:
+            ESP_LOGI(TAG, "mounted");
+            break;
+        case TINYUSB_EVENT_DETACHED:
+            ESP_LOGI(TAG, "unmounted");
+            usbdevice_release_claims();
+            break;
+        case TINYUSB_EVENT_SUSPENDED:
+            ESP_LOGI(TAG, "suspend");
+            usbdevice_release_claims();
+            break;
+        case TINYUSB_EVENT_RESUMED:
+            ESP_LOGI(TAG, "resume");
+            break;
+        default:
+            break;
+    }
+}
+
 void usbdevice_init(void) {
     ESP_LOGI(TAG, "USB initialization");
 
-    ESP_ERROR_CHECK(usbdesc_install_driver());
-
     ESP_ERROR_CHECK(vendor_device_init());
+
+    ESP_ERROR_CHECK(usbdesc_install_driver(usbdevice_event_cb));
 }
 
 void usbdevice_task(void) {
 #if CONFIG_TINYUSB_NO_DEFAULT_TASK
     tud_task();
 #endif
-}
-
-/** Invoked when device is mounted */
-void tud_mount_cb(void) {
-    ESP_LOGI(TAG, "mounted");
-}
-
-/** Invoked when device is unmounted */
-void tud_umount_cb(void) {
-    ESP_LOGI(TAG, "unmounted");
-    usbdevice_release_claims();
-}
-
-/** Invoked when usb bus is suspended
- *
- * remote_wakeup_en: if host allow us to perform remote wakeup
- * Within 7ms, device must draw an average of current less than 2.5 mA from bus
- */
-void tud_suspend_cb(bool remote_wakeup_en) {
-    (void)remote_wakeup_en;
-    ESP_LOGI(TAG, "suspend");
-    usbdevice_release_claims();
-}
-
-/** Invoked when usb bus is resumed */
-void tud_resume_cb(void) {
-    ESP_LOGI(TAG, "resume");
 }

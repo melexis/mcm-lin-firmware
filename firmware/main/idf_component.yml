@@ -1,8 +1,8 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  espressif/esp_tinyusb: "==1.7.6~1"
-  espressif/tinyusb: '==0.18.0~4'
-  espressif/mdns: ">=1.8.2"
+  espressif/cjson: "^1.7.19~2"
+  espressif/esp_tinyusb: "^3.0.1"
+  espressif/mdns: "^1.16.1"
   ## Required IDF version
   idf:
-    version: "==5.4"
+    version: ">=6.1.0,<7.0.0"

@@ -9,7 +9,7 @@
 ## Docker
 
 ```sh
-$ docker run -it --rm -v $(pwd):/tmp/tst --user ubuntu --device=/dev/ttyUSB0 --device=/dev/ttyUSB1 espressif/idf:v5.5.3
+$ docker run -it --rm -v $(pwd):/tmp/tst --user ubuntu --device=/dev/ttyUSB0 --device=/dev/ttyUSB1 espressif/idf:release-v6.1
 root@3d819e2767ac:/# cd /tmp/tst
 ```
 
@@ -90,7 +90,7 @@ uncrustify -c ../verification/uncrustify/uncrustify.cfg --replace --no-backup -l
 # Use Docker
 
 ```sh
-docker run -it --rm --user ubuntu --device=/dev/ttyUSB0 --device=/dev/ttyUSB1 -v $(pwd):/tmp/tst espressif/idf:v5.5.3
+docker run -it --rm --user ubuntu --device=/dev/ttyUSB0 --device=/dev/ttyUSB1 -v $(pwd):/tmp/tst espressif/idf:release-v6.1
 cd /tmp/tst/firmware
 idf.py set-target esp32s3
 idf.py build

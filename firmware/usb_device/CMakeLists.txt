@@ -22,7 +22,7 @@ idf_component_register(
              esp_tinyusb
              esp_timer
              intelhex
-             json
+             cjson
              lin_master
              mlx_err
              mlx_loader

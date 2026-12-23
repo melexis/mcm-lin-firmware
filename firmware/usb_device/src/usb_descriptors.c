@@ -22,6 +22,7 @@
 
 #include "esp_mac.h"
 #include "tinyusb.h"
+#include "tinyusb_default_config.h"
 
 #include "device_info.h"
 
@@ -231,29 +232,27 @@ uint8_t const ms_os_20_descriptor[] = {
 TU_VERIFY_STATIC(sizeof(ms_os_20_descriptor) == MS_OS_20_DESC_LEN, "Incorrect size");
 
 
-esp_err_t usbdesc_install_driver(void) {
+esp_err_t usbdesc_install_driver(tinyusb_event_cb_t event_cb) {
     /* update serial number using mac address */
     uint8_t base_mac_addr[6];
     (void)esp_efuse_mac_get_default(base_mac_addr);
     snprintf(device_serial_nr, sizeof(device_serial_nr), "%02X%02X%02X%02X%02X%02X", MAC2STR(base_mac_addr));
 
-    const tinyusb_config_t tusb_cfg = {
-        .device_descriptor = &device_descriptor,
-        .string_descriptor = string_descriptor,
-        .string_descriptor_count = sizeof(string_descriptor) / sizeof(string_descriptor[0]),
-        .external_phy = false,
+    tinyusb_config_t tusb_cfg = TINYUSB_DEFAULT_CONFIG(event_cb);
+    tusb_cfg.descriptor.device = &device_descriptor;
+    tusb_cfg.descriptor.string = string_descriptor;
+    tusb_cfg.descriptor.string_count = sizeof(string_descriptor) / sizeof(string_descriptor[0]);
 #if (TUD_OPT_HIGH_SPEED)
-        TODO
-        .fs_configuration_descriptor = NULL,
-        .hs_configuration_descriptor = NULL,
-        .qualifier_descriptor = NULL,
+    TODO
+    tusb_cfg.descriptor.full_speed_config = NULL;
+    tusb_cfg.descriptor.high_speed_config = NULL;
+    tusb_cfg.descriptor.qualifier = NULL;
 #else
-        .configuration_descriptor = configuration_descriptor,
+    tusb_cfg.descriptor.full_speed_config = configuration_descriptor;
 #endif
 #if 0
-        .self_powered = true,
-        .vbus_monitor_io = CONFIG_USB_MEAS_VUSB_PORT_NUM = IO8
+    tusb_cfg.phy.self_powered = true;
+    tusb_cfg.phy.vbus_monitor_io = CONFIG_USB_MEAS_VUSB_PORT_NUM;
 #endif
-    };
     return tinyusb_driver_install(&tusb_cfg);
 }

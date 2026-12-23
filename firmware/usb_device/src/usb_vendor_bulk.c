@@ -383,23 +383,29 @@ bool usb_vendor_bulk_write_error(uint16_t command, int error, const char *error_
 }
 
 void tud_vendor_rx_cb(uint8_t itf, uint8_t const* buffer, uint16_t bufsize) {
-    (void)itf;
-    BaseType_t pxHigherPriorityTaskWoken;
-    if (xRingbufferSendFromISR(bulk_rx_buf_handle, buffer, (size_t)bufsize,
-                               &pxHigherPriorityTaskWoken) == pdFALSE) {
-        ESP_LOGE(TAG, "not enough room in buffer");
+    (void)buffer;
+    (void)bufsize;
+    if (bulk_rx_buf_handle == NULL) {
+        return;
     }
-    /** seems CFG_TUD_TASK_QUEUE_SZ is 16 as such this callback shall not take to much time to not drop frames */
-
-    /* if using RX buffered is enabled, we need to flush the buffer to make room for new data */
-#if CFG_TUD_VENDOR_RX_BUFSIZE > 0
-    tud_vendor_read_flush();
-#endif
+    uint8_t rx_buf[CFG_TUD_VENDOR_RX_BUFSIZE];
+    while (tud_vendor_n_available(itf) > 0) {
+        uint32_t count = tud_vendor_n_read(itf, rx_buf, sizeof(rx_buf));
+        if (count == 0) {
+            break;
+        }
+        if (xRingbufferSend(bulk_rx_buf_handle, rx_buf, (size_t)count, 0) == pdFALSE) {
+            ESP_LOGE(TAG, "not enough room in buffer");
+        }
+    }
 }
 
 void tud_vendor_tx_cb(uint8_t itf, uint32_t sent_bytes) {
     (void)itf;
     (void)sent_bytes;
+    if (bulk_tx_buf_handle == NULL) {
+        return;
+    }
     size_t item_size;
     char *item = (char *)xRingbufferReceiveUpTo(bulk_tx_buf_handle,
                                                 &item_size,
