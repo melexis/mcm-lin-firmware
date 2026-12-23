@@ -40,7 +40,7 @@
 
 static const char *TAG = "usb-vendor-ota";
 
-static bool ota_transfer_mode = false;
+static volatile bool ota_transfer_mode = false;
 
 /** OTA bulk USB communication handler
  *
@@ -52,6 +52,7 @@ static int32_t usb_vendor_bulk_ota_task_handler(char *buffer, int32_t buffer_wr_
 
 
 static int32_t usb_vendor_bulk_ota_task_handler(char *buffer, int32_t buffer_wr_ptr) {
+    bool transfer_active = ota_transfer_mode;
     size_t item_size = 0;
     const char *item = (const char *)xRingbufferReceiveUpTo(bulk_rx_buf_handle,
                                                             &item_size,
@@ -70,7 +71,7 @@ static int32_t usb_vendor_bulk_ota_task_handler(char *buffer, int32_t buffer_wr_
     }
 
     if (item_size == 0) {
-        if (ota_transfer_mode) {
+        if (transfer_active) {
             usb_vendor_bulk_write_string("EMPTY\n");
             vTaskDelay(pdMS_TO_TICKS(50));
         } else {
