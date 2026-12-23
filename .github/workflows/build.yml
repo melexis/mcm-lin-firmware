@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v5
+      uses: actions/checkout@v7
     - name: npm install and lint
       run: |
         cd frontend
@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout
-      uses: actions/checkout@v5
+      uses: actions/checkout@v7
       with:
         lfs: true
         fetch-depth: 0
@@ -37,7 +37,7 @@ jobs:
         npm install
         npm run build
     - name: Archive webUI artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: dist-webui
         path: |
@@ -51,12 +51,12 @@ jobs:
     container: espressif/idf:release-v6.1
     steps:
     - name: Checkout repository
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         submodules: 'recursive'
         fetch-depth: 0
     - name: Download webUI artifacts
-      uses: actions/download-artifact@v5
+      uses: actions/download-artifact@v8
       with:
         name: dist-webui
         path: frontend/dist/
@@ -70,7 +70,7 @@ jobs:
         idf.py set-target esp32s3
         idf.py build
     - name: Archive firmware binaries
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: binaries
         path: |
