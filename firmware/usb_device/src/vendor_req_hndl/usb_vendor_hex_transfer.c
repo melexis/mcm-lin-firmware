@@ -39,7 +39,7 @@
 
 static const char *TAG = "usb-vendor-hex";
 
-static bool btl_transfer_mode = false;
+static volatile bool btl_transfer_mode = false;
 static uint8_t btl_transfer_slot = 0u;
 
 static uint32_t btl_ihex_ext_address = 0u;
@@ -56,6 +56,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
 
 
 static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_ptr) {
+    bool transfer_active = btl_transfer_mode;
     int32_t buffer_rd_ptr = 0;
     size_t item_size = 0;
     char *item = (char *)xRingbufferReceiveUpTo(bulk_rx_buf_handle,
@@ -89,7 +90,7 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
                 break;
             }
             size_t line_len = strlen(&buffer[buffer_rd_ptr]);
-            if (btl_transfer_mode && ((buffer_rd_ptr + (int32_t)line_len) >= buffer_wr_ptr)) {
+            if (transfer_active && ((buffer_rd_ptr + (int32_t)line_len) >= buffer_wr_ptr)) {
                 /* Wait for the rest of the record to arrive unless transfer has stopped */
                 break;
             }
@@ -117,8 +118,8 @@ static int32_t usb_vendor_hex_transfer_handler(char *buffer, int32_t buffer_wr_p
         }
     }
 
-    if ((!btl_transfer_mode) && (item == NULL)) {
-        if (buffer_wr_ptr == 0) {
+    if ((!transfer_active) && (item == NULL)) {
+        if ((buffer_wr_ptr == 0) && (btl_ihex_first_container[btl_transfer_slot] != NULL)) {
             /* done transferring and processing */
             buffer_wr_ptr = -1;
             usb_vendor_bulk_write_string("OK\n");
