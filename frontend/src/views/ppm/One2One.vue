@@ -7,6 +7,7 @@ import StatusMessage from '../../components/StatusMessage.vue';
 
 const OPERATION_PROGRAM = 'Program';
 const OPERATION_VERIFY = 'Verify';
+const BTL_TIMEOUT_MS = 60000;
 
 const products = ref([
   { projId: 4611, fullName: 'MLX81113Kxx-BAB-000', NvramVerif: false, flashCsProg: false, seedKey: false },
@@ -284,15 +285,37 @@ async function doAction (operation, memory, file) {
     project: enableBroadcast.value ? selProduct.value.projId : 0,
     flashkeys: computedFlashKeyVisible() ? flashKeys : [0, 0, 0, 0]
   };
-  return master.sendTask('bootloader', operation.toLowerCase(), params);
+  let timer = null;
+  try {
+    return await Promise.race([
+      master.sendTask('bootloader', operation.toLowerCase(), params),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => {
+          if (master !== null) {
+            master.disconnect();
+            master = null;
+          }
+          reject(new Error('Bootloader operation timed out'));
+        }, BTL_TIMEOUT_MS);
+      })
+    ]);
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
 }
 
 function computedIdle () {
   return !isBusy.value && ((progbarProgress.value === 0) || (progbarProgress.value === 100));
 }
 
+function flashKeyBlocksAction () {
+  return flashKeyError.value && computedFlashKeyVisible();
+}
+
 function computedFlashEnabled () {
-  return (flashFile.value !== null) && !flashKeyError.value &&
+  return (flashFile.value !== null) && !flashKeyBlocksAction() &&
          (!enableBroadcast.value || selProduct.value != null) && computedIdle();
 }
 
@@ -301,18 +324,18 @@ function computedFlashCsVisible () {
 }
 
 function computedFlashCsEnabled () {
-  return (flashCsFile.value !== null) && !flashKeyError.value &&
+  return (flashCsFile.value !== null) && !flashKeyBlocksAction() &&
          (!enableBroadcast.value || (selProduct.value != null && selProduct.value.flashCsProg)) &&
          computedIdle();
 }
 
 function computedNvramEnabled () {
-  return (nvramFile.value !== null) && !flashKeyError.value &&
+  return (nvramFile.value !== null) && !flashKeyBlocksAction() &&
          (!enableBroadcast.value || selProduct.value != null) && computedIdle();
 }
 
 function computedNvramVerificationEnabled () {
-  return (nvramFile.value !== null) && !flashKeyError.value &&
+  return (nvramFile.value !== null) && !flashKeyBlocksAction() &&
          (!enableBroadcast.value || (selProduct.value != null && selProduct.value.NvramVerif)) &&
          computedIdle();
 }
