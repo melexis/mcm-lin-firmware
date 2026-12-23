@@ -122,7 +122,7 @@ static bool bulk_btl_lin_command_handler(uint16_t command, const uint8_t * data,
                         handled = true;
                         result = MLX_OK;
                     } else {
-                        result = MLX_FAIL_UNKNOWN_ERROR;
+                        result = MLX_FAIL_BTL_ERROR;
                     }
                 } else {
                     result = MLX_FAIL_INV_DATA_LEN;
@@ -149,7 +149,7 @@ static bool bulk_btl_lin_command_handler(uint16_t command, const uint8_t * data,
                         handled = true;
                         result = MLX_OK;
                     } else {
-                        result = MLX_FAIL_UNKNOWN_ERROR;
+                        result = MLX_FAIL_BTL_ERROR;
                     }
                 } else {
                     result = MLX_FAIL_INV_DATA_LEN;
