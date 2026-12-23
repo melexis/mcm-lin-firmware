@@ -5,4 +5,4 @@ dependencies:
   espressif/mdns: "^1.16.1"
   ## Required IDF version
   idf:
-    version: ">=6.1.0"
+    version: ">=6.1.0,<7.0.0"

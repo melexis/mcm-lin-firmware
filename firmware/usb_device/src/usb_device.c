@@ -66,9 +66,9 @@ static void usbdevice_event_cb(tinyusb_event_t *event, void *arg) {
 void usbdevice_init(void) {
     ESP_LOGI(TAG, "USB initialization");
 
-    ESP_ERROR_CHECK(usbdesc_install_driver(usbdevice_event_cb));
-
     ESP_ERROR_CHECK(vendor_device_init());
+
+    ESP_ERROR_CHECK(usbdesc_install_driver(usbdevice_event_cb));
 }
 
 void usbdevice_task(void) {
