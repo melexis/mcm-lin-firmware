@@ -30,17 +30,13 @@ export function lS2m (master, baudrate, enhancedCrc, frameid, datalength) {
 }
 
 export function ldDiagnostic (master, nad, baudrate, sid, payload) {
-  payload.splice(0, 0, sid);
-  const data = {
-    protocol: 'lin',
-    function: 'ld_diagnostic',
-    args: {
-      nad,
-      baudrate,
-      payload
-    }
+  const fullPayload = [sid, ...payload];
+  const params = {
+    nad,
+    baudrate,
+    payload: fullPayload
   };
-  return master.sendTask(data)
+  return master.sendTask('lin', 'ld_diagnostic', params)
     .then((result) => {
       const data = result.data;
       if (data[0] === 0x7F) {
@@ -56,29 +52,21 @@ export function ldDiagnostic (master, nad, baudrate, sid, payload) {
 }
 
 export function ldSendMessage (master, nad, baudrate, sid, payload) {
-  payload.splice(0, 0, sid);
-  const data = {
-    protocol: 'lin',
-    function: 'ld_send_message',
-    args: {
-      nad,
-      baudrate,
-      payload
-    }
+  const fullPayload = [sid, ...payload];
+  const params = {
+    nad,
+    baudrate,
+    payload: fullPayload
   };
-  return master.sendTask(data);
+  return master.sendTask('lin', 'ld_send_message', params);
 }
 
 export function ldReceiveMessage (master, nad, baudrate, sid) {
-  const data = {
-    protocol: 'lin',
-    function: 'ld_receive_message',
-    args: {
-      nad,
-      baudrate
-    }
+  const params = {
+    nad,
+    baudrate
   };
-  return master.sendTask(data)
+  return master.sendTask('lin', 'ld_receive_message', params)
     .then((result) => {
       const data = result.data;
       if (data[0] === 0x7F) {

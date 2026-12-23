@@ -27,11 +27,14 @@
 #include "esp_err.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "lwip/sockets.h"
 
 #include "bus_manager.h"
 #include "device_info.h"
 #include "lin_master.h"
+#include "lin_tl.h"
 #include "mlx_err.h"
 #include "mlx_loader.h"
 #include "power_ctrl.h"
@@ -216,6 +219,115 @@ static wss_error_code_t wss_lin_handle_message_on_bus(const cJSON * const params
     return retval;
 }
 
+static wss_error_code_t wss_lin_ld_send_message(const cJSON * const params, cJSON * result) {
+    wss_error_code_t retval = WSS_ERR_COMMAND_UNKNOWN;
+
+    if (busmngr_ClaimInterface(USER_WIFI, MODE_APPLICATION) == ESP_OK) {
+        cJSON *nad_json = cJSON_GetObjectItem(params, "nad");
+        cJSON *baudrate_json = cJSON_GetObjectItem(params, "baudrate");
+        cJSON *payload_json = cJSON_GetObjectItem(params, "payload");
+        cJSON *delay_seg_json = cJSON_GetObjectItem(params, "delay_seg");
+
+        if ((nad_json != NULL) && (baudrate_json != NULL) &&
+            cJSON_IsArray(payload_json) && (cJSON_GetArraySize(payload_json) > 0)) {
+            uint8_t nad = (uint8_t)cJSON_GetNumberValue(nad_json);
+            uint32_t baudrate = (uint32_t)cJSON_GetNumberValue(baudrate_json);
+            uint32_t delay_seg = 10u;
+            if (delay_seg_json != NULL) {
+                delay_seg = (uint32_t)cJSON_GetNumberValue(delay_seg_json);
+            }
+
+            size_t data_length = (size_t)cJSON_GetArraySize(payload_json);
+            uint8_t *payload = calloc(data_length, sizeof(uint8_t));
+            if (payload != NULL) {
+                for (size_t i = 0u; i < data_length; i++) {
+                    payload[i] = (uint8_t)cJSON_GetArrayItem(payload_json, (int)i)->valueint;
+                }
+
+                lin_err_t error = ld_send_message(nad, payload, data_length, baudrate, delay_seg);
+                if (error == LIN_OK) {
+                    retval = WSS_ERR_NONE;
+                } else {
+                    cJSON_AddStringToObject(result, "message", lin_err_to_string(error));
+                    retval = WSS_ERR_ALREADY_SET;
+                }
+                free(payload);
+            } else {
+                cJSON_AddStringToObject(result, "message", mlxerr_ErrorCodeToName(MLX_FAIL_INTERNAL));
+                retval = WSS_ERR_ALREADY_SET;
+            }
+        } else {
+            cJSON_AddStringToObject(result, "message", "Corrupted request");
+            retval = WSS_ERR_ALREADY_SET;
+        }
+    } else {
+        cJSON_AddStringToObject(result, "message", mlxerr_ErrorCodeToName(MLX_FAIL_INTERFACE_NOT_FREE));
+        retval = WSS_ERR_ALREADY_SET;
+    }
+
+    return retval;
+}
+
+static wss_error_code_t wss_lin_ld_receive_message(const cJSON * const params, cJSON * result) {
+    wss_error_code_t retval = WSS_ERR_COMMAND_UNKNOWN;
+
+    if (busmngr_ClaimInterface(USER_WIFI, MODE_APPLICATION) == ESP_OK) {
+        cJSON *nad_json = cJSON_GetObjectItem(params, "nad");
+        cJSON *baudrate_json = cJSON_GetObjectItem(params, "baudrate");
+        cJSON *delay_seg_json = cJSON_GetObjectItem(params, "delay_seg");
+
+        if ((nad_json != NULL) && (baudrate_json != NULL)) {
+            uint8_t nad = (uint8_t)cJSON_GetNumberValue(nad_json);
+            uint32_t baudrate = (uint32_t)cJSON_GetNumberValue(baudrate_json);
+            uint32_t delay_seg = 10u;
+            if (delay_seg_json != NULL) {
+                delay_seg = (uint32_t)cJSON_GetNumberValue(delay_seg_json);
+            }
+
+            uint8_t *data = NULL;
+            size_t data_length = 0u;
+            lin_err_t error = ld_receive_message(&nad, &data, &data_length, baudrate, delay_seg);
+            if (error == LIN_OK) {
+                cJSON *result_json = cJSON_AddArrayToObject(result, "data");
+                for (size_t i = 0u; i < data_length; i++) {
+                    cJSON *number_json = cJSON_CreateNumber(data[i]);
+                    cJSON_AddItemToArray(result_json, number_json);
+                }
+                retval = WSS_ERR_NONE;
+            } else {
+                cJSON_AddStringToObject(result, "message", lin_err_to_string(error));
+                retval = WSS_ERR_ALREADY_SET;
+            }
+            free(data);
+        } else {
+            cJSON_AddStringToObject(result, "message", "Corrupted request");
+            retval = WSS_ERR_ALREADY_SET;
+        }
+    } else {
+        cJSON_AddStringToObject(result, "message", mlxerr_ErrorCodeToName(MLX_FAIL_INTERFACE_NOT_FREE));
+        retval = WSS_ERR_ALREADY_SET;
+    }
+
+    return retval;
+}
+
+static wss_error_code_t wss_lin_ld_diagnostic(const cJSON * const params, cJSON * result) {
+    wss_error_code_t retval = wss_lin_ld_send_message(params, result);
+
+    if (retval == WSS_ERR_NONE) {
+        cJSON *delay_json = cJSON_GetObjectItem(params, "delay");
+        if (delay_json != NULL) {
+            uint32_t delay = (uint32_t)cJSON_GetNumberValue(delay_json);
+            if (delay != 0u) {
+                vTaskDelay(pdMS_TO_TICKS(delay));
+            }
+        }
+        retval = wss_lin_ld_receive_message(params, result);
+    }
+
+    return retval;
+}
+
 static wss_error_code_t wss_lin_handler(const char* function, const cJSON * const params, cJSON * result) {
     wss_error_code_t retval = WSS_ERR_COMMAND_UNKNOWN;
 
@@ -225,12 +337,13 @@ static wss_error_code_t wss_lin_handler(const char* function, const cJSON * cons
         retval = wss_lin_ifc_wake_up(params, result);
     } else if (strcasecmp(function, "handle_message_on_bus") == 0) {
         retval = wss_lin_handle_message_on_bus(params, result);
+    } else if (strcasecmp(function, "ld_send_message") == 0) {
+        retval = wss_lin_ld_send_message(params, result);
+    } else if (strcasecmp(function, "ld_receive_message") == 0) {
+        retval = wss_lin_ld_receive_message(params, result);
+    } else if (strcasecmp(function, "ld_diagnostic") == 0) {
+        retval = wss_lin_ld_diagnostic(params, result);
     }
-    /* TODO
-     * "ld_send_message"
-     * "ld_receive_message",
-     * "ld_diagnostic"
-     */
 
     return retval;
 }
@@ -243,67 +356,82 @@ static wss_error_code_t wss_btl_handler(const char* function, const cJSON * cons
     (void)busmngr_ReleaseInterface(USER_WIFI, MODE_APPLICATION);
 
     if (busmngr_ClaimInterface(USER_WIFI, MODE_BOOTLOADER) == ESP_OK) {
-        char *hexfile = cJSON_GetObjectItem(params, "hexfile")->valuestring;
-        char *memory_str = cJSON_GetObjectItem(params, "memory")->valuestring;
         cJSON *manpow_json = cJSON_GetObjectItem(params, "manpow");
-        cJSON *bitrate_json = cJSON_GetObjectItem(params, "bitrate");
-        cJSON *project_json = cJSON_GetObjectItem(params, "project");
-        cJSON *flashkeys_json = cJSON_GetObjectItem(params, "flashkeys");
+        bool manpow = false;
+        if (manpow_json != NULL) {
+            manpow = cJSON_IsTrue(manpow_json);
+        }
 
-        if ((memory_str != NULL) && (hexfile != NULL)) {
-            bool manpow = false;
-            if (manpow_json != NULL) {
-                manpow = cJSON_IsTrue(manpow_json);
-            }
-            uint32_t bitrate = 300000u;
-            if (bitrate_json != NULL) {
-                bitrate = (uint32_t)cJSON_GetNumberValue(bitrate_json);
-            }
-            uint16_t project = 0x0000u;
-            if (project_json != NULL) {
-                project = (uint16_t)cJSON_GetNumberValue(project_json);
-            }
-            uint32_t flash_keys[4] = { [0 ... 3] = 0u };
-            if (flashkeys_json != NULL) {
-                for (int i = 0; i < cJSON_GetArraySize(flashkeys_json) && i < 4; i++) {
-                    cJSON * sub_flashkeys_json = cJSON_GetArrayItem(flashkeys_json, i);
-                    flash_keys[i] = (uint32_t)cJSON_GetNumberValue(sub_flashkeys_json);
-                }
-            }
-            ppm_memory_t memory = PPM_MEM_INVALID;
-            if (strcasecmp(memory_str, "flash") == 0) {
-                memory = PPM_MEM_FLASH;
-            } else if (strcasecmp(memory_str, "flash_cs") == 0) {
-                memory = PPM_MEM_FLASH_CS;
-            } else if ((strcasecmp(memory_str, "nvram") == 0) || (strcasecmp(memory_str, "eeprom") == 0)) {
-                memory = PPM_MEM_NVRAM;
-            }
-            ppm_action_t action = PPM_ACT_INVALID;
-            if (strcasecmp(function, "program") == 0) {
-                action = PPM_ACT_PROGRAM;
-            } else if (strcasecmp(function, "verify") == 0) {
-                action = PPM_ACT_VERIFY;
-            }
-
-            ihexContainer_t * iHex = intelhex_read(hexfile, strlen(hexfile));
-            ppm_err_t ppmstat = ppmbtl_doAction(manpow,
-                                                project != 0x0000,  /* todo pass id */
-                                                bitrate,
-                                                flash_keys,
-                                                memory,
-                                                action,
-                                                iHex);
-            intelhex_free(iHex);
-
-            if (ppmstat == PPM_OK) {
+        if (strcasecmp(function, "chip_info") == 0) {
+            uint16_t project_id = 0xFFFFu;
+            ppm_err_t ppmstat = ppmbtl_readChipInfo(manpow, &project_id);
+            if (ppmstat >= PPM_OK) {
+                cJSON_AddNumberToObject(result, "project_id", project_id);
+                cJSON *proj_info = cJSON_CreateArray();
+                cJSON_AddItemToObject(result, "project_info", proj_info);
                 retval = WSS_ERR_NONE;
             } else {
                 cJSON_AddStringToObject(result, "message", ppm_err_to_string(ppmstat));
                 retval = WSS_ERR_ALREADY_SET;
             }
         } else {
-            cJSON_AddStringToObject(result, "message", "Corrupted request");
-            retval = WSS_ERR_ALREADY_SET;
+            const char *hexfile = cJSON_GetStringValue(cJSON_GetObjectItem(params, "hexfile"));
+            const char *memory_str = cJSON_GetStringValue(cJSON_GetObjectItem(params, "memory"));
+            cJSON *bitrate_json = cJSON_GetObjectItem(params, "bitrate");
+            cJSON *project_json = cJSON_GetObjectItem(params, "project");
+            cJSON *flashkeys_json = cJSON_GetObjectItem(params, "flashkeys");
+
+            if ((memory_str != NULL) && (hexfile != NULL)) {
+                uint32_t bitrate = 300000u;
+                if (bitrate_json != NULL) {
+                    bitrate = (uint32_t)cJSON_GetNumberValue(bitrate_json);
+                }
+                uint16_t project = 0x0000u;
+                if (project_json != NULL) {
+                    project = (uint16_t)cJSON_GetNumberValue(project_json);
+                }
+                uint32_t flash_keys[4] = { [0 ... 3] = 0u };
+                if (flashkeys_json != NULL) {
+                    for (int i = 0; i < cJSON_GetArraySize(flashkeys_json) && i < 4; i++) {
+                        cJSON * sub_flashkeys_json = cJSON_GetArrayItem(flashkeys_json, i);
+                        flash_keys[i] = (uint32_t)cJSON_GetNumberValue(sub_flashkeys_json);
+                    }
+                }
+                ppm_memory_t memory = PPM_MEM_INVALID;
+                if (strcasecmp(memory_str, "flash") == 0) {
+                    memory = PPM_MEM_FLASH;
+                } else if (strcasecmp(memory_str, "flash_cs") == 0) {
+                    memory = PPM_MEM_FLASH_CS;
+                } else if ((strcasecmp(memory_str, "nvram") == 0) || (strcasecmp(memory_str, "eeprom") == 0)) {
+                    memory = PPM_MEM_NVRAM;
+                }
+                ppm_action_t action = PPM_ACT_INVALID;
+                if (strcasecmp(function, "program") == 0) {
+                    action = PPM_ACT_PROGRAM;
+                } else if (strcasecmp(function, "verify") == 0) {
+                    action = PPM_ACT_VERIFY;
+                }
+
+                ihexContainer_t * iHex = intelhex_read(hexfile, strlen(hexfile));
+                ppm_err_t ppmstat = ppmbtl_doAction(manpow,
+                                                    project != 0x0000,  /* todo pass id */
+                                                    bitrate,
+                                                    flash_keys,
+                                                    memory,
+                                                    action,
+                                                    iHex);
+                intelhex_free(iHex);
+
+                if (ppmstat == PPM_OK) {
+                    retval = WSS_ERR_NONE;
+                } else {
+                    cJSON_AddStringToObject(result, "message", ppm_err_to_string(ppmstat));
+                    retval = WSS_ERR_ALREADY_SET;
+                }
+            } else {
+                cJSON_AddStringToObject(result, "message", "Corrupted request");
+                retval = WSS_ERR_ALREADY_SET;
+            }
         }
     } else {
         cJSON_AddStringToObject(result, "message", mlxerr_ErrorCodeToName(MLX_FAIL_INTERFACE_NOT_FREE));

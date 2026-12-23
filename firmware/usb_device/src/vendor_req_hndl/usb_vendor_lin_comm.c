@@ -25,16 +25,21 @@
  */
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "esp_log.h"
 #include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #include "tinyusb.h"
 
 #include "sdkconfig.h"
 #include "bus_manager.h"
 #include "lin_master.h"
+#include "lin_tl.h"
 #include "lin_err.h"
+#include "mlx_err.h"
 #include "power_ctrl.h"
 #include "usb_vendor_bulk.h"
 
@@ -46,6 +51,9 @@ typedef enum vendor_request_lin_comm_e {
     /* (MCM_VENDOR_REQUEST_LIN_COMM << 8) + [0x00..0xFF] */
     MCM_LIN_COMM_SEND_WAKEUP = 0x2200,
     MCM_LIN_COMM_HANDLE_MESSAGE = 0x2201,
+    MCM_LIN_COMM_LD_SEND_MESSAGE = 0x2202,
+    MCM_LIN_COMM_LD_RECEIVE_MESSAGE = 0x2203,
+    MCM_LIN_COMM_LD_DIAGNOSTIC = 0x2204,
     /* MCM_BULK_MSG_ERROR_REPORT = 0xFFFF, */
 } vendor_request_lin_comm_t;
 
@@ -58,57 +66,183 @@ typedef struct bulk_lin_transfer_message_s {
     uint8_t payload[8];
 } bulk_lin_transfer_message_t;
 
+typedef struct bulk_lin_tl_header_s {
+    uint16_t baudrate;
+    uint16_t delay_seg;
+    uint16_t delay;
+    uint8_t nad;
+    uint8_t reserved;
+} bulk_lin_tl_header_t;
+
 static bool bulk_lin_command_handler(uint16_t command, const uint8_t * data, uint16_t datalen) {
     bool handled = false;
 
     switch ((vendor_request_lin_comm_t)command) {
         case MCM_LIN_COMM_SEND_WAKEUP:
-            lin_err_t error = linmaster_send_wakeup(*((uint16_t*)data));
-            if (error == LIN_OK) {
-                usb_vendor_bulk_write_response(command, NULL, 0u);
+            if (datalen == sizeof(uint16_t)) {
+                lin_err_t error = linmaster_send_wakeup(*((const uint16_t*)data));
+                if (error == LIN_OK) {
+                    usb_vendor_bulk_write_response(command, NULL, 0u);
+                } else {
+                    usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
+                }
             } else {
-                usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
+                usb_vendor_bulk_write_error(command,
+                                            MLX_FAIL_INV_DATA_LEN,
+                                            mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
             }
             handled = true;
             break;
 
         case MCM_LIN_COMM_HANDLE_MESSAGE:
         {
-            bulk_lin_transfer_message_t * message = (bulk_lin_transfer_message_t*)data;
-            if (message->m2s != 0u) {
-                /* M2S message */
-                lin_err_t error = linmaster_send_m2s(message->baudrate,
-                                                     message->enhanced_crc != 0u,
-                                                     message->frameid,
-                                                     message->payload,
-                                                     message->datalength);
+            if (datalen >= 6u) {
+                const bulk_lin_transfer_message_t * message = (const bulk_lin_transfer_message_t*)data;
+                if (message->m2s != 0u) {
+                    /* M2S message */
+                    if ((message->datalength <= sizeof(message->payload)) &&
+                        (datalen >= (6u + message->datalength))) {
+                        lin_err_t error = linmaster_send_m2s(message->baudrate,
+                                                             message->enhanced_crc != 0u,
+                                                             message->frameid,
+                                                             message->payload,
+                                                             message->datalength);
 
+                        if (error == LIN_OK) {
+                            usb_vendor_bulk_write_response(command, NULL, 0u);
+                        } else {
+                            usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
+                        }
+                    } else {
+                        usb_vendor_bulk_write_error(command,
+                                                    MLX_FAIL_INV_DATA_LEN,
+                                                    mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
+                    }
+                    handled = true;
+                } else {
+                    /* S2M message */
+                    if ((message->datalength > 0u) && (message->datalength <= sizeof(message->payload))) {
+                        uint8_t *resp = calloc(message->datalength, sizeof(uint8_t));
+                        if (resp != NULL) {
+                            lin_err_t error = linmaster_send_s2m(message->baudrate,
+                                                                 message->enhanced_crc != 0u,
+                                                                 message->frameid,
+                                                                 resp,
+                                                                 message->datalength);
+
+                            if (error == LIN_OK) {
+                                /* Report the received message */
+                                usb_vendor_bulk_write_response(command, resp, message->datalength);
+                            } else {
+                                usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
+                            }
+                            handled = true;
+                            free(resp);
+                        }
+                    } else {
+                        usb_vendor_bulk_write_error(command,
+                                                    MLX_FAIL_INV_DATA_LEN,
+                                                    mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
+                        handled = true;
+                    }
+                }
+            } else {
+                usb_vendor_bulk_write_error(command,
+                                            MLX_FAIL_INV_DATA_LEN,
+                                            mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
+                handled = true;
+            }
+            break;
+        }
+
+        case MCM_LIN_COMM_LD_SEND_MESSAGE:
+        {
+            if (datalen > sizeof(bulk_lin_tl_header_t)) {
+                const bulk_lin_tl_header_t * hdr = (const bulk_lin_tl_header_t*)data;
+                size_t payload_len = datalen - sizeof(bulk_lin_tl_header_t);
+                lin_err_t error = ld_send_message(hdr->nad,
+                                                  &data[sizeof(bulk_lin_tl_header_t)],
+                                                  payload_len,
+                                                  hdr->baudrate,
+                                                  hdr->delay_seg);
                 if (error == LIN_OK) {
                     usb_vendor_bulk_write_response(command, NULL, 0u);
                 } else {
                     usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
                 }
-                handled = true;
             } else {
-                /* S2M message */
-                uint8_t *resp = calloc(message->datalength, sizeof(uint8_t));
-                if (resp != NULL) {
-                    lin_err_t error = linmaster_send_s2m(message->baudrate,
-                                                         message->enhanced_crc != 0u,
-                                                         message->frameid,
-                                                         resp,
-                                                         message->datalength);
+                usb_vendor_bulk_write_error(command,
+                                            MLX_FAIL_INV_DATA_LEN,
+                                            mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
+            }
+            handled = true;
+            break;
+        }
 
+        case MCM_LIN_COMM_LD_RECEIVE_MESSAGE:
+        {
+            if (datalen == sizeof(bulk_lin_tl_header_t)) {
+                const bulk_lin_tl_header_t * hdr = (const bulk_lin_tl_header_t*)data;
+                uint8_t rx_nad = hdr->nad;
+                uint8_t *rx_data = NULL;
+                size_t rx_len = 0u;
+                lin_err_t error = ld_receive_message(&rx_nad,
+                                                     &rx_data,
+                                                     &rx_len,
+                                                     hdr->baudrate,
+                                                     hdr->delay_seg);
+                if (error == LIN_OK) {
+                    usb_vendor_bulk_write_response(command, rx_data, (uint16_t)rx_len);
+                } else {
+                    usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
+                }
+                free(rx_data);
+            } else {
+                usb_vendor_bulk_write_error(command,
+                                            MLX_FAIL_INV_DATA_LEN,
+                                            mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
+            }
+            handled = true;
+            break;
+        }
+
+        case MCM_LIN_COMM_LD_DIAGNOSTIC:
+        {
+            if (datalen > sizeof(bulk_lin_tl_header_t)) {
+                const bulk_lin_tl_header_t * hdr = (const bulk_lin_tl_header_t*)data;
+                size_t payload_len = datalen - sizeof(bulk_lin_tl_header_t);
+                lin_err_t error = ld_send_message(hdr->nad,
+                                                  &data[sizeof(bulk_lin_tl_header_t)],
+                                                  payload_len,
+                                                  hdr->baudrate,
+                                                  hdr->delay_seg);
+                if (error == LIN_OK) {
+                    if (hdr->delay != 0u) {
+                        vTaskDelay(pdMS_TO_TICKS(hdr->delay));
+                    }
+                    uint8_t rx_nad = hdr->nad;
+                    uint8_t *rx_data = NULL;
+                    size_t rx_len = 0u;
+                    error = ld_receive_message(&rx_nad,
+                                               &rx_data,
+                                               &rx_len,
+                                               hdr->baudrate,
+                                               hdr->delay_seg);
                     if (error == LIN_OK) {
-                        /* Report the received message */
-                        usb_vendor_bulk_write_response(command, resp, message->datalength);
+                        usb_vendor_bulk_write_response(command, rx_data, (uint16_t)rx_len);
                     } else {
                         usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
                     }
-                    handled = true;
-                    free(resp);
+                    free(rx_data);
+                } else {
+                    usb_vendor_bulk_write_error(command, error, lin_err_to_string(error));
                 }
+            } else {
+                usb_vendor_bulk_write_error(command,
+                                            MLX_FAIL_INV_DATA_LEN,
+                                            mlxerr_ErrorCodeToName(MLX_FAIL_INV_DATA_LEN));
             }
+            handled = true;
             break;
         }
 
