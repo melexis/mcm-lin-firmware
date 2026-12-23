@@ -71,6 +71,37 @@ Response
 
 ### Bootloader
 
+#### Chip Info
+
+Request
+
+```json
+{
+  "id": "my_message_id",
+  "type": "command",
+  "payload": {
+    "endpoint": "bootloader",
+    "command": "chip_info",
+    "params": {
+      "manpow": <boolean>
+    }
+  }
+}
+```
+
+Response
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": {
+    "project_id": <number>,
+    "project_info": <array of numbers>
+  }
+}
+```
+
 #### Program Memory
 
 Request
@@ -250,7 +281,174 @@ TBD
 
 ### LIN
 
-TODO
+#### Wake Up
+
+Request
+
+```json
+{
+  "id": "my_message_id",
+  "type": "command",
+  "payload": {
+    "endpoint": "lin",
+    "command": "l_ifc_wake_up",
+    "params": {
+      "pulse_time": <number>
+    }
+  }
+}
+```
+
+Response
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": { }
+}
+```
+
+#### Handle Message On Bus
+
+Request
+
+```json
+{
+  "id": "my_message_id",
+  "type": "command",
+  "payload": {
+    "endpoint": "lin",
+    "command": "handle_message_on_bus",
+    "params": {
+      "datalength": <number>,
+      "m2s": <boolean>,
+      "baudrate": <number>,
+      "enhanced_crc": <boolean>,
+      "frameid": <number>,
+      "payload": <array of numbers>
+    }
+  }
+}
+```
+
+Response (`m2s` = `true`)
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": { }
+}
+```
+
+Response (`m2s` = `false`)
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": {
+    "data": <array of numbers>
+  }
+}
+```
+
+#### Send Diagnostic Message
+
+Request
+
+```json
+{
+  "id": "my_message_id",
+  "type": "command",
+  "payload": {
+    "endpoint": "lin",
+    "command": "ld_send_message",
+    "params": {
+      "nad": <number>,
+      "baudrate": <number>,
+      "delay_seg": <number>,
+      "payload": <array of numbers>
+    }
+  }
+}
+```
+
+Response
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": { }
+}
+```
+
+#### Receive Diagnostic Message
+
+Request
+
+```json
+{
+  "id": "my_message_id",
+  "type": "command",
+  "payload": {
+    "endpoint": "lin",
+    "command": "ld_receive_message",
+    "params": {
+      "nad": <number>,
+      "baudrate": <number>,
+      "delay_seg": <number>
+    }
+  }
+}
+```
+
+Response
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": {
+    "data": <array of numbers>
+  }
+}
+```
+
+#### Diagnostic Session
+
+Request
+
+```json
+{
+  "id": "my_message_id",
+  "type": "command",
+  "payload": {
+    "endpoint": "lin",
+    "command": "ld_diagnostic",
+    "params": {
+      "nad": <number>,
+      "baudrate": <number>,
+      "delay_seg": <number>,
+      "payload": <array of numbers>
+    }
+  }
+}
+```
+
+Response
+
+```json
+{
+  "id": "my_message_id",
+  "type": "ack",
+  "payload": {
+    "data": <array of numbers>
+  }
+}
+```
 
 ## Connection Alive Check
 
